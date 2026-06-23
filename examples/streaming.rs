@@ -171,6 +171,48 @@ mod imp {
       .map_err(Into::into)
   }
 
+  fn video_mime(path: &str) -> &'static str {
+    let ext = std::path::Path::new(path)
+      .extension()
+      .and_then(|e| e.to_str())
+      .unwrap_or("")
+      .to_ascii_lowercase();
+
+    match ext.as_str() {
+      // MPEG-4 container
+      "mp4" | "m4v" | "m4p" => "video/mp4",
+      // WebM (VP8 / VP9 / AV1)
+      "webm" => "video/webm",
+      // Ogg (Theora)
+      "ogg" | "ogv" => "video/ogg",
+      // QuickTime
+      "mov" | "qt" => "video/quicktime",
+      // Matroska / MKV
+      "mkv" | "mk3d" => "video/x-matroska",
+      // AVI
+      "avi" => "video/x-msvideo",
+      // Flash video
+      "flv" | "f4v" => "video/x-flv",
+      // Windows Media
+      "wmv" | "asf" => "video/x-ms-wmv",
+      // MPEG-1 / MPEG-2
+      "mpeg" | "mpg" | "mpe" | "m2v" | "m1v" => "video/mpeg",
+      // MPEG-2 Transport Stream
+      "ts" | "m2ts" | "mts" => "video/mp2t",
+      // 3GPP (mobile)
+      "3gp" | "3gpp" => "video/3gpp",
+      "3g2" | "3gpp2" => "video/3gpp2",
+      // HEVC / H.265 in raw annex-b form
+      "hevc" | "h265" => "video/hevc",
+      // AVCHD / Blu-ray disc clip
+      "mxf" => "application/mxf",
+      // RealMedia
+      "rm" | "rmvb" => "application/vnd.rn-realmedia",
+      // fallback — assume MP4 container
+      _ => "video/mp4",
+    }
+  }
+
   fn stream_protocol(
     request: http::Request<Vec<u8>>,
   ) -> Result<http::Response<Vec<u8>>, Box<dyn std::error::Error>> {
@@ -179,7 +221,7 @@ mod imp {
       .decode_utf8_lossy()
       .to_string();
 
-    let mut file = std::fs::File::open(path)?;
+    let mut file = std::fs::File::open(&path)?;
 
     // get file length
     let len = {
@@ -189,7 +231,7 @@ mod imp {
       len
     };
 
-    let mut resp = Response::builder().header(CONTENT_TYPE, "video/mp4");
+    let mut resp = Response::builder().header(CONTENT_TYPE, video_mime(&path));
 
     // if the webview sent a range header, we need to send a 206 in return
     // Actually only macOS and Windows are supported. Linux will ALWAYS return empty headers.
@@ -276,7 +318,7 @@ mod imp {
           buf.write_all(boundary_sep.as_bytes())?;
 
           // write the needed headers `Content-Type` and `Content-Range`
-          buf.write_all(format!("{CONTENT_TYPE}: video/mp4\r\n").as_bytes())?;
+          buf.write_all(format!("{CONTENT_TYPE}: {}\r\n", video_mime(&path)).as_bytes())?;
           buf.write_all(format!("{CONTENT_RANGE}: bytes {start}-{end}/{len}\r\n").as_bytes())?;
 
           // write the separator to indicate the start of the range body
