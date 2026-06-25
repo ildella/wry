@@ -459,6 +459,99 @@ impl RequestAsyncResponder {
   }
 }
 
+/// An opaque handle to the underlying platform webview instance.
+///
+/// Obtained from [`NewWindowOpener`] or [`NewWindowResponse::Create`].
+/// Use the platform-specific extension traits to access the underlying type:
+/// - Linux/BSD: [`WebViewHandleExtUnix`]
+/// - Windows: [`WebViewHandleExtWindows`]
+/// - macOS: [`WebViewHandleExtDarwin`]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Debug, Clone)]
+pub struct WebViewHandle(
+  #[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+  ))]
+  pub(crate) webkit6::WebView,
+  #[cfg(windows)]
+  pub(crate) ICoreWebView2,
+  #[cfg(target_os = "macos")]
+  pub(crate) Retained<objc2_web_kit::WKWebView>,
+);
+
+/// Additional methods on [`WebViewHandle`] specific to Linux and BSD.
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+pub trait WebViewHandleExtUnix {
+  /// Returns a reference to the underlying `webkit6::WebView`.
+  fn as_webkit6_webview(&self) -> &webkit6::WebView;
+  /// Consumes the handle and returns the underlying `webkit6::WebView`.
+  fn into_webkit6_webview(self) -> webkit6::WebView;
+}
+
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+impl WebViewHandleExtUnix for WebViewHandle {
+  fn as_webkit6_webview(&self) -> &webkit6::WebView {
+    &self.0
+  }
+  fn into_webkit6_webview(self) -> webkit6::WebView {
+    self.0
+  }
+}
+
+/// Additional methods on [`WebViewHandle`] specific to Windows.
+#[cfg(windows)]
+pub trait WebViewHandleExtWindows {
+  /// Returns a reference to the underlying `ICoreWebView2`.
+  fn as_core_webview2(&self) -> &ICoreWebView2;
+  /// Consumes the handle and returns the underlying `ICoreWebView2`.
+  fn into_core_webview2(self) -> ICoreWebView2;
+}
+
+#[cfg(windows)]
+impl WebViewHandleExtWindows for WebViewHandle {
+  fn as_core_webview2(&self) -> &ICoreWebView2 {
+    &self.0
+  }
+  fn into_core_webview2(self) -> ICoreWebView2 {
+    self.0
+  }
+}
+
+/// Additional methods on [`WebViewHandle`] specific to macOS.
+#[cfg(target_os = "macos")]
+pub trait WebViewHandleExtDarwin {
+  /// Returns a reference to the underlying `WKWebView`.
+  fn as_wk_webview(&self) -> &Retained<objc2_web_kit::WKWebView>;
+  /// Consumes the handle and returns the underlying `WKWebView`.
+  fn into_wk_webview(self) -> Retained<objc2_web_kit::WKWebView>;
+}
+
+#[cfg(target_os = "macos")]
+impl WebViewHandleExtDarwin for WebViewHandle {
+  fn as_wk_webview(&self) -> &Retained<objc2_web_kit::WKWebView> {
+    &self.0
+  }
+  fn into_wk_webview(self) -> Retained<objc2_web_kit::WKWebView> {
+    self.0
+  }
+}
+
 /// Response for the new window request handler.
 ///
 /// See [`WebViewBuilder::with_new_window_req_handler`].
@@ -474,18 +567,7 @@ pub enum NewWindowResponse {
   /// **macOS**: The webview must use the same configuration as the caller webview. See [`WebViewBuilderExtMacos::with_webview_configuration`].
   #[cfg(not(any(target_os = "android", target_os = "ios")))]
   Create {
-    #[cfg(any(
-      target_os = "linux",
-      target_os = "dragonfly",
-      target_os = "freebsd",
-      target_os = "netbsd",
-      target_os = "openbsd",
-    ))]
-    webview: webkit6::WebView,
-    #[cfg(windows)]
-    webview: ICoreWebView2,
-    #[cfg(target_os = "macos")]
-    webview: Retained<objc2_web_kit::WKWebView>,
+    handle: WebViewHandle,
   },
   /// Deny the window from being opened.
   Deny,
@@ -494,29 +576,19 @@ pub enum NewWindowResponse {
 /// Information about the webview that initiated a new window request.
 #[derive(Debug)]
 pub struct NewWindowOpener {
-  /// The instance of the webview that initiated the new window request.
+  /// The opener webview handle.
   ///
-  /// This must be set as the related view of the new webview. See [`WebViewBuilderExtUnix::with_related_view`].
-  #[cfg(any(
-    target_os = "linux",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-  ))]
-  pub webview: webkit6::WebView,
-  /// The instance of the webview that initiated the new window request.
-  #[cfg(windows)]
-  pub webview: ICoreWebView2,
-  /// The environment of the webview that initiated the new window request.
+  /// On Linux, pass this to [`WebViewBuilderExtUnix::with_related_view`] when creating
+  /// the new webview. On Windows, use the `environment` field. On macOS, use
+  /// `target_configuration`.
+  #[cfg(not(any(target_os = "android", target_os = "ios")))]
+  pub handle: WebViewHandle,
+  /// The environment of the opener webview (Windows only).
   ///
-  /// The target webview environment **MUST** match the environment of the opener webview. See [`WebViewBuilderExtWindows::with_environment`].
+  /// The target webview environment **MUST** match the environment of the opener. See [`WebViewBuilderExtWindows::with_environment`].
   #[cfg(windows)]
   pub environment: ICoreWebView2Environment,
-  /// The instance of the webview that initiated the new window request.
-  #[cfg(target_os = "macos")]
-  pub webview: Retained<objc2_web_kit::WKWebView>,
-  /// Configuration of the target webview.
+  /// Configuration to pass to the new webview (macOS only).
   ///
   /// This **MUST** be used when creating the target webview. See [`WebViewBuilderExtMacos::with_webview_configuration`].
   #[cfg(target_os = "macos")]
@@ -2042,9 +2114,10 @@ pub trait WebViewBuilderExtUnix<'a> {
   /// Set the path from which to load extensions from.
   fn with_extensions_path(self, path: impl Into<PathBuf>) -> Self;
 
-  /// Creates a new webview sharing the same web process with the provided webview.
-  /// Useful if you need to link a webview to another, for instance when using the [`WebViewBuilder::with_new_window_req_handler`].
-  fn with_related_view(self, webview: webkit6::WebView) -> Self;
+  /// Creates a new webview sharing the same web process as the opener.
+  ///
+  /// Pass the [`WebViewHandle`] obtained from [`NewWindowOpener::handle`].
+  fn with_related_view(self, handle: WebViewHandle) -> Self;
 }
 
 #[cfg(any(
@@ -2070,8 +2143,8 @@ impl<'a> WebViewBuilderExtUnix<'a> for WebViewBuilder<'a> {
     self
   }
 
-  fn with_related_view(mut self, webview: webkit6::WebView) -> Self {
-    self.platform_specific.related_view.replace(webview);
+  fn with_related_view(mut self, handle: WebViewHandle) -> Self {
+    self.platform_specific.related_view.replace(handle.0);
     self
   }
 }
@@ -2121,6 +2194,12 @@ impl WebView {
   }
 
   /// Get a list of cookies for specific url.
+  ///
+  /// ## Platform-specific
+  ///
+  /// - **Linux**: Blocks the calling thread by pumping the GLib main loop until the
+  ///   async WebKit cookie operation completes. Must be called from the thread that owns
+  ///   the GLib [`MainContext`](webkit6::glib::MainContext) (i.e. the UI/main thread).
   pub fn cookies_for_url(&self, url: &str) -> Result<Vec<cookie::Cookie<'static>>> {
     self.webview.cookies_for_url(url)
   }
@@ -2129,6 +2208,9 @@ impl WebView {
   ///
   /// ## Platform-specific
   ///
+  /// - **Linux**: Blocks the calling thread by pumping the GLib main loop until the
+  ///   async WebKit cookie operation completes. Must be called from the thread that owns
+  ///   the GLib [`MainContext`](webkit6::glib::MainContext) (i.e. the UI/main thread).
   /// - **Android**: Unsupported, always returns an empty [`Vec`].
   pub fn cookies(&self) -> Result<Vec<cookie::Cookie<'static>>> {
     self.webview.cookies()
@@ -2138,6 +2220,9 @@ impl WebView {
   ///
   /// ## Platform-specific
   ///
+  /// - **Linux**: Blocks the calling thread by pumping the GLib main loop until the
+  ///   async WebKit cookie operation completes. Must be called from the thread that owns
+  ///   the GLib [`MainContext`](webkit6::glib::MainContext) (i.e. the UI/main thread).
   /// - **Android**: Not supported.
   pub fn set_cookie(&self, cookie: &cookie::Cookie<'_>) -> Result<()> {
     self.webview.set_cookie(cookie)
@@ -2147,6 +2232,9 @@ impl WebView {
   ///
   /// ## Platform-specific
   ///
+  /// - **Linux**: Blocks the calling thread by pumping the GLib main loop until the
+  ///   async WebKit cookie operation completes. Must be called from the thread that owns
+  ///   the GLib [`MainContext`](webkit6::glib::MainContext) (i.e. the UI/main thread).
   /// - **Android**: Not supported.
   pub fn delete_cookie(&self, cookie: &cookie::Cookie<'_>) -> Result<()> {
     self.webview.delete_cookie(cookie)
@@ -2315,6 +2403,28 @@ pub enum DragDropEvent {
 #[cfg_attr(docsrs, doc(cfg(feature = "os-webview")))]
 pub fn webview_version() -> Result<String> {
   platform_webview_version()
+}
+
+/// Pump pending platform events to advance GTK/GLib state.
+///
+/// On Linux, wry embeds WebKitGTK which relies on the GLib main loop for
+/// network requests, rendering callbacks, IPC, and JavaScript execution.
+/// When you drive your own event loop (e.g. winit) you must call this
+/// once per outer-loop iteration so that GTK/GLib can process its pending work.
+///
+/// ```no_run
+/// // Inside your event-loop's about_to_wait / poll hook:
+/// wry::pump_platform_events();
+/// ```
+///
+/// ## Platform-specific
+///
+/// - **Linux**: Drains all pending GLib [`MainContext`](webkit6::glib::MainContext) events.
+/// - **Other platforms**: No-op — the function is only exported on Linux/BSD.
+#[cfg(gtk)]
+#[cfg_attr(docsrs, doc(cfg(gtk)))]
+pub fn pump_platform_events() {
+  while webkit6::glib::MainContext::default().iteration(false) {}
 }
 
 /// The [memory usage target level][1]. There are two levels 'Low' and 'Normal' and the default

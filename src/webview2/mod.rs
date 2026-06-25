@@ -36,7 +36,7 @@ use super::Theme;
 use crate::{
   Error, MemoryUsageLevel, NewWindowFeatures, NewWindowOpener, NewWindowResponse, PageLoadEvent,
   PermissionKind, PermissionResponse, RGBA, Rect, RequestAsyncResponder, Result, WebViewAttributes,
-  custom_protocol_workaround, proxy::ProxyConfig,
+  WebViewHandle, custom_protocol_workaround, proxy::ProxyConfig,
 };
 
 type EventRegistrationToken = i64;
@@ -858,7 +858,7 @@ impl InnerWebView {
                   position,
                   size,
                   opener: NewWindowOpener {
-                    webview: webview.clone(),
+                    handle: WebViewHandle(webview.clone()),
                     environment: env_.clone(),
                   },
                 }
@@ -867,7 +867,7 @@ impl InnerWebView {
                 position: None,
                 size: None,
                 opener: NewWindowOpener {
-                  webview: webview.clone(),
+                  handle: WebViewHandle(webview.clone()),
                   environment: env_.clone(),
                 },
               });
@@ -882,9 +882,9 @@ impl InnerWebView {
                 let _ = args.SetHandled(false);
                 let _ = deferral.Complete();
               }
-              NewWindowResponse::Create { webview } => {
+              NewWindowResponse::Create { handle } => {
                 let _ = args.SetHandled(true);
-                let _ = args.SetNewWindow(&webview);
+                let _ = args.SetNewWindow(&handle.0);
                 let _ = deferral.Complete();
               }
               NewWindowResponse::Deny => {
