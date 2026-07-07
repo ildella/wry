@@ -493,9 +493,9 @@ pub struct WebViewHandle(
 ))]
 pub trait WebViewHandleExtUnix {
   /// Returns a reference to the underlying `webkit6::WebView`.
-  fn as_webkit6_webview(&self) -> &webkit6::WebView;
+  fn as_webkit_webview(&self) -> &webkit6::WebView;
   /// Consumes the handle and returns the underlying `webkit6::WebView`.
-  fn into_webkit6_webview(self) -> webkit6::WebView;
+  fn into_webkit_webview(self) -> webkit6::WebView;
 }
 
 #[cfg(any(
@@ -506,11 +506,29 @@ pub trait WebViewHandleExtUnix {
   target_os = "openbsd",
 ))]
 impl WebViewHandleExtUnix for WebViewHandle {
-  fn as_webkit6_webview(&self) -> &webkit6::WebView {
+  fn as_webkit_webview(&self) -> &webkit6::WebView {
     &self.0
   }
-  fn into_webkit6_webview(self) -> webkit6::WebView {
+  fn into_webkit_webview(self) -> webkit6::WebView {
     self.0
+  }
+}
+
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+impl WebViewHandle {
+  /// Wraps an existing [`webkit6::WebView`] in an opaque handle.
+  ///
+  /// Useful when answering [`WebViewBuilder::with_new_window_req_handler`]
+  /// with a webview the embedder created itself, e.g. for
+  /// [`NewWindowResponse::Create`] or [`WebViewBuilderExtUnix::with_related_view`].
+  pub fn from_webkit_webview(webview: webkit6::WebView) -> Self {
+    Self(webview)
   }
 }
 
