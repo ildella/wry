@@ -1,4 +1,8 @@
-# [build]
+[build]
+# Keep builds bounded: this machine has 24 logical CPUs / 30 GB RAM shared with
+# the desktop session and other work. Never rely on a global cargo config.
+jobs = 3
+
 # target = "aarch64-linux-android"
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "link-arg=-mmacosx-version-min=10.12"]
