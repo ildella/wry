@@ -125,33 +125,30 @@ fn non_linux_main() -> wry::Result<()> {
             None => return,
           };
 
-          if self.webview_in_window1 {
-            let window2 = self.window2.as_ref().unwrap();
-            #[cfg(target_os = "macos")]
-            {
-              use winit::platform::macos::WindowExtMacOS;
-              webview
-                .reparent(window2.ns_window().cast::<NSWindow>().as_ptr())
-                .unwrap();
-            }
-            #[cfg(target_os = "windows")]
-            {
-              use winit::platform::windows::WindowExtWindows;
-              webview.reparent(window2.hwnd().0 as isize).unwrap();
-            }
+          let target_window = if self.webview_in_window1 {
+            self.window2.as_ref().unwrap()
           } else {
-            let window = self.window.as_ref().unwrap();
-            #[cfg(target_os = "macos")]
+            self.window.as_ref().unwrap()
+          };
+          #[cfg(target_os = "macos")]
+          {
+            use objc2_app_kit::NSView;
+            use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let RawWindowHandle::AppKit(handle) = target_window.window_handle().unwrap().as_raw()
             {
-              use winit::platform::macos::WindowExtMacOS;
+              let ns_view = unsafe { &*(handle.ns_view.as_ptr() as *const NSView) };
+              let ns_window = ns_view.window().unwrap();
               webview
-                .reparent(window.ns_window().cast::<NSWindow>().as_ptr())
+                .reparent(std::ptr::from_ref(&*ns_window) as *mut NSWindow)
                 .unwrap();
             }
-            #[cfg(target_os = "windows")]
+          }
+          #[cfg(target_os = "windows")]
+          {
+            use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let RawWindowHandle::Win32(handle) = target_window.window_handle().unwrap().as_raw()
             {
-              use winit::platform::windows::WindowExtWindows;
-              webview.reparent(window.hwnd().0 as isize).unwrap();
+              webview.reparent(handle.hwnd.get()).unwrap();
             }
           }
           self.webview_in_window1 = !self.webview_in_window1;

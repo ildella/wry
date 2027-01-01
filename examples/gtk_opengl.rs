@@ -112,22 +112,44 @@ fn linux_main() -> wry::Result<()> {
 
         let program = gl.create_program().expect("Cannot create program");
 
-        let vertex_shader_source = r#"
-        #version 330 core
-        void main() {
-            if (gl_VertexID == 0) gl_Position = vec4(-0.5, -0.5, 0.0, 1.0);
-            else if (gl_VertexID == 1) gl_Position = vec4(0.5, -0.5, 0.0, 1.0);
-            else gl_Position = vec4(0.0, 0.5, 0.0, 1.0);
-        }
-        "#;
+        let is_gles = gl_area
+          .context()
+          .is_some_and(|ctx| ctx.api() == gtk4::gdk::GLAPI::GLES);
 
-        let fragment_shader_source = r#"
-        #version 330 core
-        out vec4 FragColor;
-        void main() {
-            FragColor = vec4(1.0, 0.5, 0.2, 1.0);
-        }
-        "#;
+        let (vertex_shader_source, fragment_shader_source) = if is_gles {
+          (
+            r#"#version 300 es
+            void main() {
+                if (gl_VertexID == 0) gl_Position = vec4(-0.5, -0.5, 0.0, 1.0);
+                else if (gl_VertexID == 1) gl_Position = vec4(0.5, -0.5, 0.0, 1.0);
+                else gl_Position = vec4(0.0, 0.5, 0.0, 1.0);
+            }
+            "#,
+            r#"#version 300 es
+            precision mediump float;
+            out vec4 FragColor;
+            void main() {
+                FragColor = vec4(1.0, 0.5, 0.2, 1.0);
+            }
+            "#,
+          )
+        } else {
+          (
+            r#"#version 330 core
+            void main() {
+                if (gl_VertexID == 0) gl_Position = vec4(-0.5, -0.5, 0.0, 1.0);
+                else if (gl_VertexID == 1) gl_Position = vec4(0.5, -0.5, 0.0, 1.0);
+                else gl_Position = vec4(0.0, 0.5, 0.0, 1.0);
+            }
+            "#,
+            r#"#version 330 core
+            out vec4 FragColor;
+            void main() {
+                FragColor = vec4(1.0, 0.5, 0.2, 1.0);
+            }
+            "#,
+          )
+        };
 
         let vs = gl.create_shader(glow::VERTEX_SHADER).unwrap();
         gl.shader_source(vs, vertex_shader_source);
