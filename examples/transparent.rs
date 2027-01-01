@@ -19,7 +19,8 @@ struct App {
 
 impl ApplicationHandler for App {
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-    let attrs = Window::default_attributes()
+    #[allow(unused_mut)]
+    let mut attrs = Window::default_attributes()
       .with_decorations(false)
       // There are actually three layer of background color when creating webview window.
       // The first is window background...
