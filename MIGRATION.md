@@ -39,25 +39,6 @@ gtk4 = "0.11"       # only if you import gtk types directly
 If you depend on `webkit6` directly (not just through wry's re-export), match wry's
 feature gate: `webkit6 = { version = "0.6", features = ["v2_42"] }`.
 
-### Remove the `linux-body` feature opt-in
-
-`linux-body` is now part of the default feature set. Explicit opt-in can be removed.
-
-```toml
-# Before
-wry = { version = "...", features = ["linux-body"] }
-
-# After
-wry = { version = "..." }
-```
-
-Previously `linux-body` was opt-in, which caused `request.body()` to silently return
-an empty slice on Linux while Windows and macOS always returned the full body. The
-gtk4/webkit6 backend requires WebKitGTK 6.x (above the v2.40 minimum `linux-body`
-needs), so the feature is now always available and enabled by default.
-
----
-
 ## 3. GTK initialisation and event loop
 
 ### Init call
@@ -130,37 +111,20 @@ and this branch.
 
 ---
 
-## 5. Reparent rename: `reparent` → `reparent_gtk`
+## 5. Reparenting: `WebViewExtUnix::reparent` is unchanged
 
-`WebViewExtUnix::reparent` has been renamed to `reparent_gtk`.
+`WebViewExtUnix::reparent(&gtk_widget)` keeps its name and signature. This branch does
+not add the cross-platform `WebView::reparent(&impl HasWindowHandle)` method, so there
+is no method collision and no rename:
 
 ```rust
-// Before
 use wry::WebViewExtUnix;
 webview.reparent(&vbox2)?;
-
-// After
-use wry::WebViewExtUnix;
-webview.reparent_gtk(&vbox2)?;
 ```
 
-**Why:** A new cross-platform `WebView::reparent(&impl HasWindowHandle)` inherent
-method was added. Inherent methods shadow trait methods in Rust, so the old name would
-silently compile to the wrong call. The `_gtk` suffix removes the ambiguity and makes
-the intent explicit.
-
-### New cross-platform reparent
-
-For webviews created via `WebViewBuilder::build` (X11 raw-handle mode), the new
-inherent method is the right choice:
-
-```rust
-// Works on Windows, macOS, Linux X11
-webview.reparent(&other_window)?;   // other_window: impl HasWindowHandle
-```
-
-Use `reparent_gtk` for webviews created via `build_gtk`; use `reparent` for webviews
-created via `build`.
+For raw-handle webviews created via `WebViewBuilder::build` on X11, app-level X11
+reparenting still uses `XReparentWindow` on the embedded surface as before this
+migration.
 
 ---
 
@@ -295,27 +259,16 @@ surface-lookup overhead and works on X11 as well.
 
 ---
 
-## 9. New Linux-only APIs
+## 9. New Linux APIs in this branch
 
-The following APIs were added in this branch and are available immediately after
-migrating. See [`LINUX.md`](LINUX.md) for full documentation and examples.
+The migration adds only what the GTK4/WebKitGTK 6 backend needs:
 
-| Method | Trait | What it does |
-|---|---|---|
-| `with_scroll_handler` | `WebViewBuilderExtUnix` | Intercept scroll events; return `true` to consume |
-| `with_focus_handler` | `WebViewBuilderExtUnix` | Notified on focus-in / focus-out |
-| `with_keyboard_handler` | `WebViewBuilderExtUnix` | Intercept key-press before WebKit |
-| `write_clipboard_text` / `read_clipboard_text` | `WebViewExtUnix` | Clipboard read/write without JS |
-| `write_primary_clipboard_text` / `read_primary_clipboard_text` | `WebViewExtUnix` | X11 primary selection |
-| `with_motion_handler` / `with_pointer_enter_handler` / `with_pointer_leave_handler` | `WebViewBuilderExtUnix` | Pointer position and crossing events |
-| `set_cursor_from_name` | `WebViewExtUnix` | Override the GTK cursor by CSS name |
-| `with_monitors_changed_handler` | `WebViewBuilderExtUnix` | Monitor connect / disconnect / reconfigure |
-| `with_on_web_content_process_terminate_handler` | `WebViewBuilderExtUnix` | Web process crash handler |
-| `with_drag_source_handler` | `WebViewBuilderExtUnix` | Initiate outgoing drags to other applications |
-| `with_data_directory` / `data_directory` | `WebViewBuilderExtUnix` / `WebViewExtUnix` | Isolated per-webview storage directory |
-| `with_hardware_acceleration_policy` | `WebViewBuilderExtUnix` | Force software rendering (useful in CI/Docker) |
-| `with_theme` | `WebViewBuilderExtUnix` | Control `prefers-color-scheme` (process-wide) |
-| `with_enable_media_stream` | `WebViewBuilder` | Enable camera and microphone (off by default in webkit6) |
+- `wayland` Cargo feature for raw `WindowHandle::Wayland` embedding in GTK4-owned windows
+- `wry::pump_platform_events()` helper to drive the GLib main context from a non-GTK event loop
+- The opaque `WebViewHandle` type and its platform extension traits (section 6)
+- `Error::WaylandNotSupported` and `Error::WaylandWindowNotFound` for the new embedding path
+
+See [`LINUX.md`](LINUX.md) for details.
 
 ---
 
@@ -384,12 +337,3 @@ or with certain Mesa/Wayland/EGL stacks.
 WEBKIT_DISABLE_DMABUF_RENDERER=1 cargo run --example gtk_simple
 ```
 
-**Fix — programmatic:**
-```rust
-use wry::WebViewBuilderExtUnix;
-use webkit6::HardwareAccelerationPolicy;
-
-let webview = WebViewBuilder::new()
-    .with_hardware_acceleration_policy(HardwareAccelerationPolicy::Never)
-    .build_gtk(&vbox)?;
-```

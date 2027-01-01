@@ -283,7 +283,7 @@ Wry uses a set of feature flags to toggle several advanced features.
   On **macOS**, enabling devtools, requires calling private functions, so avoid this in release builds if you publish your app on the App Store.
 - `wayland`: Enables passing Wayland window handles to `WebViewBuilder::build` and `WebViewBuilder::build_as_child` on Linux.
 - `mac-proxy`: Enables `WebViewBuilder::with_proxy_config` on macOS.
-- `linux-body` *(enabled by default)*: Enables body support of custom protocol request on Linux. Requires
+- `linux-body`: Enables body support of custom protocol request on Linux. Requires
   WebKitGTK 6.x (always satisfied by the gtk4-webkit6 backend). Without this feature, `request.body()` always returns an empty slice on Linux.
 - `tracing`: enables [`tracing`] for `evaluate_script`, `ipc_handler`, and `custom_protocols`.
 
