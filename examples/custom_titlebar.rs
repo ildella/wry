@@ -246,30 +246,14 @@ fn main() -> wry::Result<()> {
     .with_ipc_handler(handler)
     .with_accept_first_mouse(true);
 
-  #[cfg(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "android"
-  ))]
   let webview = builder.build(&window)?;
-  #[cfg(not(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "android"
-  )))]
-  let webview = {
-    use tao::platform::unix::WindowExtUnix;
-    use wry::WebViewBuilderExtUnix;
-    let vbox = window.default_vbox().unwrap();
-    builder.build_gtk(vbox)?
-  };
 
   let mut webview = Some(webview);
 
   event_loop.run(move |event, _, control_flow| {
-    *control_flow = ControlFlow::Wait;
+    *control_flow =
+      ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(16));
+    wry::pump_platform_events();
 
     match event {
       Event::NewEvents(StartCause::Init) => println!("Wry application started!"),

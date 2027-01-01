@@ -131,9 +131,7 @@ impl ApplicationHandler for State {
       target_os = "openbsd",
     ))]
     {
-      while gtk::events_pending() {
-        gtk::main_iteration_do(false);
-      }
+      wry::pump_platform_events();
     }
   }
 }
@@ -147,10 +145,14 @@ fn main() -> wry::Result<()> {
     target_os = "openbsd",
   ))]
   {
-    use gtk::prelude::DisplayExtManual;
+    use gtk4::gdk::prelude::DisplayExtManual;
 
-    gtk::init()?;
-    if gtk::gdk::Display::default().unwrap().backend().is_wayland() {
+    gtk4::init()?;
+    if gtk4::gdk::Display::default()
+      .unwrap()
+      .backend()
+      .is_wayland()
+    {
       panic!("This example doesn't support wayland!");
     }
 

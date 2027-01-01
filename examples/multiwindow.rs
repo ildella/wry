@@ -29,7 +29,9 @@ fn main() -> wry::Result<()> {
   webviews.insert(window.id(), (window, webview));
 
   event_loop.run(move |event, event_loop, control_flow| {
-    *control_flow = ControlFlow::Wait;
+    *control_flow =
+      ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(16));
+    wry::pump_platform_events();
 
     match event {
       Event::WindowEvent {
@@ -102,24 +104,6 @@ fn create_new_window(
     )
     .with_ipc_handler(handler);
 
-  #[cfg(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "android"
-  ))]
   let webview = builder.build(&window).unwrap();
-  #[cfg(not(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "android"
-  )))]
-  let webview = {
-    use tao::platform::unix::WindowExtUnix;
-    use wry::WebViewBuilderExtUnix;
-    let vbox = window.default_vbox().unwrap();
-    builder.build_gtk(vbox).unwrap()
-  };
   (window, webview)
 }
