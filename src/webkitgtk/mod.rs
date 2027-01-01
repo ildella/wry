@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-License-Identifier: MIT
 
-#[cfg(any(feature = "x11", feature = "wayland"))]
 use dpi::LogicalPosition;
 use dpi::LogicalSize;
 #[cfg(feature = "x11")]
@@ -27,23 +26,24 @@ use webkit6::ffi::{
 };
 use webkit6::glib;
 use webkit6::prelude::*;
-use webkit6::{gdk, gio, gtk};
 use webkit6::{
   AutoplayPolicy, ClipboardPermissionRequest, GeolocationPermissionRequest, LoadEvent,
-  MediaKeySystemPermissionRequest, NavigationPolicyDecision, NetworkProxyMode, NetworkProxySettings,
-  NotificationPermissionRequest, PointerLockPermissionRequest, PolicyDecisionType, PrintOperation,
-  URIRequest, UserContentInjectedFrames, UserContentManager, UserMediaPermissionRequest,
-  UserScript, UserScriptInjectionTime, WebView, WebsiteDataTypes, WebsitePolicies,
+  MediaKeySystemPermissionRequest, NavigationPolicyDecision, NetworkProxyMode,
+  NetworkProxySettings, NotificationPermissionRequest, PointerLockPermissionRequest,
+  PolicyDecisionType, PrintOperation, URIRequest, UserContentInjectedFrames, UserContentManager,
+  UserMediaPermissionRequest, UserScript, UserScriptInjectionTime, WebView, WebsiteDataTypes,
+  WebsitePolicies,
 };
+use webkit6::{gdk, gio, gtk};
 #[cfg(feature = "x11")]
 use x11_dl::xlib::*;
 
 pub use web_context::WebContextImpl;
 
 use crate::{
-  proxy::ProxyConfig, web_context::WebContext, Error, NewWindowFeatures, NewWindowOpener,
-  NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, Result,
-  WebViewAttributes, WebViewHandle, RGBA,
+  Error, NewWindowFeatures, NewWindowOpener, NewWindowResponse, PageLoadEvent, PermissionKind,
+  PermissionResponse, RGBA, Rect, Result, WebViewAttributes, WebViewHandle, proxy::ProxyConfig,
+  web_context::WebContext,
 };
 
 use self::web_context::WebContextExt;
@@ -59,7 +59,7 @@ struct X11Data {
   is_child: bool,
   xlib: Xlib,
   x11_display: *mut std::ffi::c_void,
-  x11_window: c_ulong,
+  x11_window: std::cell::Cell<c_ulong>,
   gtk_window: gtk::Window,
   gtk_xid: c_ulong,
   gdk_display: X11Display,
@@ -117,7 +117,8 @@ pub(crate) struct InnerWebView {
   #[cfg(any(debug_assertions, feature = "devtools"))]
   is_inspector_open: Arc<AtomicBool>,
   pending_scripts: Arc<Mutex<Option<Vec<String>>>>,
-  is_in_fixed_parent: bool,
+  /// Position of the webview inside its `GtkFixed` parent; GTK4 offers no getter.
+  fixed_position: std::cell::Cell<(f64, f64)>,
 
   #[cfg(feature = "x11")]
   x11: Option<X11Data>,
@@ -226,7 +227,7 @@ impl InnerWebView {
         is_child,
         xlib,
         x11_display: x11_display as _,
-        x11_window,
+        x11_window: std::cell::Cell::new(x11_window),
         gtk_window,
         gtk_xid,
         gdk_display: gx11_display.clone(),
@@ -338,11 +339,8 @@ impl InnerWebView {
       if let Ok(win) = widget.downcast::<gtk::Window>() {
         if let Some(surface) = webkit6::prelude::NativeExt::surface(&win) {
           if let Ok(wl_surf) = surface.downcast::<gdk4_wayland::WaylandSurface>() {
-            let raw = unsafe {
-              gdk4_wayland::ffi::gdk_wayland_surface_get_wl_surface(
-                wl_surf.as_ptr(),
-              )
-            };
+            let raw =
+              unsafe { gdk4_wayland::ffi::gdk_wayland_surface_get_wl_surface(wl_surf.as_ptr()) };
             if raw == target {
               return Some(win);
             }
@@ -478,16 +476,19 @@ impl InnerWebView {
     Self::attach_handlers(&webview, web_context, &mut attributes);
 
     // IPC handler
-    Self::attach_ipc_handler(webview.clone(), &mut attributes);
+    let ipc_enabled = attributes.ipc_handler.is_some();
+    if let Some(ipc_handler) = attributes.ipc_handler.take() {
+      Self::attach_ipc_handler(webview.clone(), ipc_handler);
+    }
 
-    // Drag drop handler
+    // Drag drop handler (incoming drops onto the webview)
     if let Some(drag_drop_handler) = attributes.drag_drop_handler.take() {
       drag_drop::connect_drag_event(&webview, drag_drop_handler);
     }
 
     web_context.register_automation(webview.clone());
 
-    let is_in_fixed_parent = Self::add_to_container(&webview, container, &attributes);
+    let fixed_position = Self::add_to_container(&webview, container, &attributes);
 
     #[cfg(any(debug_assertions, feature = "devtools"))]
     let is_inspector_open = Self::attach_inspector_handlers(&webview);
@@ -502,8 +503,7 @@ impl InnerWebView {
       id,
       webview,
       pending_scripts: Arc::new(Mutex::new(Some(Vec::new()))),
-
-      is_in_fixed_parent,
+      fixed_position: std::cell::Cell::new(fixed_position.unwrap_or((0.0, 0.0))),
       #[cfg(feature = "x11")]
       x11: None,
       #[cfg(feature = "wayland")]
@@ -514,7 +514,9 @@ impl InnerWebView {
     };
 
     // Initialize message handler
-    w.init("Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { window.webkit.messageHandlers['ipc'].postMessage(x) } }) })", true)?;
+    if ipc_enabled {
+      w.init("Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { window.webkit.messageHandlers['ipc'].postMessage(x) } }) })", true)?;
+    }
 
     // Initialize scripts
     for init_script in attributes.initialization_scripts {
@@ -528,7 +530,18 @@ impl InnerWebView {
         let mut pending_scripts_ = pending_scripts.lock().unwrap();
         if let Some(pending_scripts) = pending_scripts_.take() {
           for script in pending_scripts {
-            webview.evaluate_javascript(&script, None, None, None::<&gio::Cancellable>, |_| ());
+            webview.evaluate_javascript(
+              &script,
+              None,
+              None,
+              None::<&gio::Cancellable>,
+              |_result| {
+                #[cfg(feature = "tracing")]
+                if let Err(error) = _result {
+                  tracing::debug!("Exception during script eval: {error}");
+                }
+              },
+            );
           }
         }
       }
@@ -669,13 +682,14 @@ impl InnerWebView {
             let root = webview.root().unwrap();
             if let Ok(app_window) = root.clone().downcast::<gtk::ApplicationWindow>() {
               let related_webviews = related_webviews.clone();
-              let id = app_window.id();
               let app = app_window.application().unwrap();
 
               let window = gtk::ApplicationWindow::builder()
                 .application(&app)
                 .title(&url)
                 .build();
+              // key by the new window, the opener can have several of them
+              let id = window.id();
               let box_ = gtk::Box::new(gtk::Orientation::Vertical, 0);
               window.set_child(Some(&box_));
 
@@ -842,12 +856,14 @@ impl InnerWebView {
     }
   }
 
-  fn add_to_container<W>(webview: &WebView, container: &W, attributes: &WebViewAttributes) -> bool
+  fn add_to_container<W>(
+    webview: &WebView,
+    container: &W,
+    attributes: &WebViewAttributes,
+  ) -> Option<(f64, f64)>
   where
     W: IsA<gtk::Widget>,
   {
-    let mut is_in_fixed_parent = false;
-
     if let Some(box_) = container.dynamic_cast_ref::<gtk::Box>() {
       webview.set_hexpand(true);
       webview.set_vexpand(true);
@@ -879,46 +895,52 @@ impl InnerWebView {
 
       webview.set_size_request(width, height);
       fixed.put(webview, x as f64, y as f64);
-      is_in_fixed_parent = true;
+      return Some((x as f64, y as f64));
     }
-
-    is_in_fixed_parent
+    None
   }
 
-  fn attach_ipc_handler(webview: WebView, attributes: &mut WebViewAttributes) {
+  fn attach_ipc_handler(webview: WebView, ipc_handler: Box<dyn Fn(Request<String>)>) {
     // Message handler
-    let ipc_handler = attributes.ipc_handler.take();
     let manager = webview
       .user_content_manager()
       .expect("WebView does not have UserContentManager");
 
+    // The manager belongs to the view: a strong view here would keep both alive forever.
+    let webview = webview.downgrade();
     // Connect before registering as recommended by the docs
     manager.connect_script_message_received(None, move |_m, js| {
+      let Some(webview) = webview.upgrade() else {
+        return;
+      };
       #[cfg(feature = "tracing")]
       let _span = tracing::info_span!(parent: None, "wry::ipc::handle").entered();
 
-      if let Some(ipc_handler) = &ipc_handler {
-        // `webview.uri()` can be `None`, and `load_html`'s `file://` base with
-        // an empty authority isn't a valid `http::Uri`. This runs in a GObject
-        // trampoline that can't unwind, so fall back instead of unwrapping.
-        let uri = webview
-          .uri()
-          .map(|u| u.to_string())
-          .filter(|u| !u.is_empty())
-          .unwrap_or_else(|| "about:blank".into());
+      // `webview.uri()` can be `None`, and `load_html`'s `file://` base with
+      // an empty authority isn't a valid `http::Uri`. This runs in a GObject
+      // trampoline that can't unwind, so fall back instead of unwrapping.
+      // Unlike the other backends we keep delivering the message rather than
+      // dropping it, otherwise IPC would be dead for every `load_html` page.
+      let uri = webview
+        .uri()
+        .map(|u| u.to_string())
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "about:blank".into());
 
-        let request = Request::builder()
-          .uri(uri)
-          .body(js.to_string())
-          .unwrap_or_else(|_| {
-            Request::builder()
-              .uri("about:blank")
-              .body(js.to_string())
-              .expect("`about:blank` is always a valid URI")
-          });
+      let request = Request::builder()
+        .uri(uri)
+        .body(js.to_string())
+        .unwrap_or_else(|_error| {
+          #[cfg(feature = "tracing")]
+          tracing::warn!("WebView received IPC request with invalid URI: {_error}");
 
-        ipc_handler(request);
-      }
+          Request::builder()
+            .uri("about:blank")
+            .body(js.to_string())
+            .expect("`about:blank` is always a valid URI")
+        });
+
+      ipc_handler(request);
     });
 
     // Register the handler we just connected
@@ -972,6 +994,11 @@ impl InnerWebView {
         .evaluate_javascript(js, None, None, None::<&gio::Cancellable>, move |result| {
           #[cfg(feature = "tracing")]
           drop(span);
+
+          #[cfg(feature = "tracing")]
+          if let Err(error) = &result {
+            tracing::debug!("Exception during script eval: {error}");
+          }
 
           if let Some(callback) = callback {
             let result = result
@@ -1120,7 +1147,7 @@ impl InnerWebView {
 
         let ok = (x11_data.xlib.XGetWindowAttributes)(
           x11_data.x11_display as _,
-          x11_data.x11_window,
+          x11_data.x11_window.get(),
           &mut attributes,
         );
 
@@ -1142,10 +1169,37 @@ impl InnerWebView {
       return Ok(bounds);
     }
 
+    if self.fixed_parent().is_some() {
+      // the requested geometry, the allocation is only updated on the next layout pass;
+      // a negative size request means none was set, so GTK allocates the natural size
+      let (width, height) = self.webview.size_request();
+      let width = if width < 0 {
+        self.webview.width()
+      } else {
+        width
+      };
+      let height = if height < 0 {
+        self.webview.height()
+      } else {
+        height
+      };
+      let (x, y) = self.fixed_position.get();
+      bounds.position = LogicalPosition::new(x, y).into();
+      bounds.size = LogicalSize::new(width, height).into();
+      return Ok(bounds);
+    }
+
     let size = LogicalSize::new(self.webview.width(), self.webview.height());
     bounds.size = size.into();
 
     Ok(bounds)
+  }
+
+  fn fixed_parent(&self) -> Option<gtk::Fixed> {
+    self
+      .webview
+      .parent()
+      .and_then(|p| p.downcast::<gtk::Fixed>().ok())
   }
 
   pub fn set_bounds(&self, bounds: Rect) -> Result<()> {
@@ -1166,7 +1220,7 @@ impl InnerWebView {
         unsafe {
           (x11_data.xlib.XMoveResizeWindow)(
             x11_data.x11_display as _,
-            x11_data.x11_window,
+            x11_data.x11_window.get(),
             x as _,
             y as _,
             width.max(1) as _,
@@ -1182,28 +1236,14 @@ impl InnerWebView {
     #[cfg(feature = "wayland")]
     if let Some(wayland_data) = &self.wayland {
       if wayland_data.is_child {
-        if let Some(fixed) = self
-          .webview
-          .parent()
-          .and_then(|p| p.downcast::<gtk::Fixed>().ok())
-        {
-          fixed.move_(&self.webview, x as f64, y as f64);
-          self.webview.set_size_request(width, height);
-          wayland_data.position.set((x, y));
-        }
+        wayland_data.position.set((x, y));
       }
-      return Ok(());
     }
 
-    if self.is_in_fixed_parent {
-      if let Some(fixed) = self
-        .webview
-        .parent()
-        .and_then(|p| p.downcast::<gtk::Fixed>().ok())
-      {
-        fixed.move_(&self.webview, x as f64, y as f64);
-        self.webview.set_size_request(width, height);
-      }
+    if let Some(fixed) = self.fixed_parent() {
+      self.webview.set_size_request(width, height);
+      fixed.move_(&self.webview, x as f64, y as f64);
+      self.fixed_position.set((x as f64, y as f64));
     }
 
     Ok(())
@@ -1214,9 +1254,13 @@ impl InnerWebView {
     if let Some(x11_data) = &self.x11 {
       if x11_data.is_child {
         if visible {
-          unsafe { (x11_data.xlib.XMapWindow)(x11_data.x11_display as _, x11_data.x11_window) };
+          unsafe {
+            (x11_data.xlib.XMapWindow)(x11_data.x11_display as _, x11_data.x11_window.get())
+          };
         } else {
-          unsafe { (x11_data.xlib.XUnmapWindow)(x11_data.x11_display as _, x11_data.x11_window) };
+          unsafe {
+            (x11_data.xlib.XUnmapWindow)(x11_data.x11_display as _, x11_data.x11_window.get())
+          };
         }
       }
     }
@@ -1245,6 +1289,9 @@ impl InnerWebView {
     self.set_visible_x11(visible);
 
     self.webview.set_visible(visible);
+    if visible {
+      self.webview.queue_resize();
+    }
 
     #[cfg(feature = "x11")]
     self.set_visible_gtk(visible);
@@ -1428,14 +1475,29 @@ impl InnerWebView {
   where
     W: IsA<gtk::Widget>,
   {
+    // `GtkFixed::put` takes the position, so keep the one in the old `GtkFixed`
+    let old_fixed = self.fixed_parent();
+    let (x, y) = if old_fixed.is_some() {
+      self.fixed_position.get()
+    } else {
+      (0.0, 0.0)
+    };
+
     self.webview.unparent();
 
     if let Some(box_) = container.dynamic_cast_ref::<gtk::Box>() {
       self.webview.set_hexpand(true);
       self.webview.set_vexpand(true);
       box_.append(&self.webview);
+      // the size request is how a `GtkFixed` sizes the webview, anywhere else it is a minimum
+      // size that keeps the webview and its window from shrinking below the old bounds
+      if old_fixed.is_some() {
+        self.webview.set_size_request(-1, -1);
+      }
+      self.fixed_position.set((0.0, 0.0));
     } else if let Some(fixed) = container.dynamic_cast_ref::<gtk::Fixed>() {
-      fixed.put(&self.webview, 0.0, 0.0);
+      fixed.put(&self.webview, x, y);
+      self.fixed_position.set((x, y));
     }
 
     Ok(())
@@ -1477,13 +1539,6 @@ fn x11_window_size(xlib: &Xlib, display: *mut _XDisplay, window: c_ulong) -> (i3
   x11_window_attributes(xlib, display, window)
     .map(|a| (a.width, a.height))
     .unwrap_or((1, 1))
-}
-
-#[cfg(feature = "x11")]
-fn x11_window_position(xlib: &Xlib, display: *mut _XDisplay, window: c_ulong) -> (i32, i32) {
-  x11_window_attributes(xlib, display, window)
-    .map(|a| (a.x, a.y))
-    .unwrap_or((0, 0))
 }
 
 #[cfg(feature = "x11")]

@@ -1,7 +1,7 @@
 use std::{cell::RefCell, rc::Rc};
 
-use webkit6::prelude::*;
 use webkit6::WebView;
+use webkit6::prelude::*;
 use webkit6::{gdk, gio, gtk};
 
 pub fn setup(webview: &WebView) {
@@ -21,7 +21,16 @@ pub fn setup(webview: &WebView) {
         bf_state_press.set(BACK);
         let state = gesture.current_event_state();
         webview_press.evaluate_javascript(
-          &create_js_mouse_event(button, n_press, x, y, state, true, &bf_state_press),
+          &create_js_mouse_event(
+            &webview_press,
+            button,
+            n_press,
+            x,
+            y,
+            state,
+            true,
+            &bf_state_press,
+          ),
           None,
           None,
           None::<&gio::Cancellable>,
@@ -34,7 +43,16 @@ pub fn setup(webview: &WebView) {
         bf_state_press.set(FORWARD);
         let state = gesture.current_event_state();
         webview_press.evaluate_javascript(
-          &create_js_mouse_event(button, n_press, x, y, state, true, &bf_state_press),
+          &create_js_mouse_event(
+            &webview_press,
+            button,
+            n_press,
+            x,
+            y,
+            state,
+            true,
+            &bf_state_press,
+          ),
           None,
           None,
           None::<&gio::Cancellable>,
@@ -60,7 +78,16 @@ pub fn setup(webview: &WebView) {
         bf_state_release.remove(BACK);
         let state = gesture.current_event_state();
         webview_release.evaluate_javascript(
-          &create_js_mouse_event(button, n_press, x, y, state, false, &bf_state_release),
+          &create_js_mouse_event(
+            &webview_release,
+            button,
+            n_press,
+            x,
+            y,
+            state,
+            false,
+            &bf_state_release,
+          ),
           None,
           None,
           None::<&gio::Cancellable>,
@@ -73,7 +100,16 @@ pub fn setup(webview: &WebView) {
         bf_state_release.remove(FORWARD);
         let state = gesture.current_event_state();
         webview_release.evaluate_javascript(
-          &create_js_mouse_event(button, n_press, x, y, state, false, &bf_state_release),
+          &create_js_mouse_event(
+            &webview_release,
+            button,
+            n_press,
+            x,
+            y,
+            state,
+            false,
+            &bf_state_release,
+          ),
           None,
           None,
           None::<&gio::Cancellable>,
@@ -93,6 +129,7 @@ pub fn setup(webview: &WebView) {
 }
 
 fn create_js_mouse_event(
+  webview: &WebView,
   button: u32,
   n_press: i32,
   x: f64,
@@ -104,7 +141,16 @@ fn create_js_mouse_event(
   let event_name = if pressed { "mousedown" } else { "mouseup" };
   // js equivalent https://developer.mozilla.org/en-US/docs/Web/API/MouseEvent/button
   let js_button = if button == 8 { 3 } else { 4 };
-  let (x, y) = (x as i32, y as i32);
+  // The page's own coordinates: CSS pixels. A page zoom scales CSS pixels
+  // against the widget's, so a point read off the widget alone can stand
+  // past the page's edge, where `elementFromPoint` finds nothing.
+  let text_only =
+    webkit6::prelude::WebViewExt::settings(webview).is_some_and(|s| s.is_zoom_text_only());
+  let zoom = match webview.zoom_level() {
+    zoom if zoom > 0.0 && !text_only => zoom,
+    _ => 1.0,
+  };
+  let (x, y) = ((x / zoom) as i32, (y / zoom) as i32);
   let mut buttons = 0;
   // left button
   if modifier_state.contains(gdk::ModifierType::BUTTON1_MASK) {
@@ -128,7 +174,7 @@ fn create_js_mouse_event(
   }
   format!(
     r#"(() => {{
-        const el = document.elementFromPoint({x},{y});
+        const el = document.elementFromPoint({x},{y}) ?? document.documentElement;
         const ev = new MouseEvent('{event_name}', {{
           view: window,
           button: {js_button},
