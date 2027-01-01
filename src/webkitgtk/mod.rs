@@ -118,7 +118,8 @@ pub(crate) struct InnerWebView {
   is_inspector_open: Arc<AtomicBool>,
   pending_scripts: Arc<Mutex<Option<Vec<String>>>>,
   /// Position of the webview inside its `GtkFixed` parent; GTK4 offers no getter.
-  fixed_position: std::cell::Cell<(f64, f64)>,
+  /// `None` when the webview is not (or was never) in a `GtkFixed`.
+  fixed_position: std::cell::Cell<Option<(f64, f64)>>,
 
   #[cfg(feature = "x11")]
   x11: Option<X11Data>,
@@ -503,7 +504,7 @@ impl InnerWebView {
       id,
       webview,
       pending_scripts: Arc::new(Mutex::new(Some(Vec::new()))),
-      fixed_position: std::cell::Cell::new(fixed_position.unwrap_or((0.0, 0.0))),
+      fixed_position: fixed_position.into(),
       #[cfg(feature = "x11")]
       x11: None,
       #[cfg(feature = "wayland")]
@@ -1191,7 +1192,7 @@ impl InnerWebView {
       return Ok(bounds);
     }
 
-    if self.fixed_parent().is_some() {
+    if let Some(fixed) = self.fixed_parent() {
       // the requested geometry, the allocation is only updated on the next layout pass;
       // a negative size request means none was set, so GTK allocates the natural size
       let (width, height) = self.webview.size_request();
@@ -1205,7 +1206,10 @@ impl InnerWebView {
       } else {
         height
       };
-      let (x, y) = self.fixed_position.get();
+      let (x, y) = self
+        .fixed_position
+        .get()
+        .unwrap_or_else(|| fixed.child_position(&self.webview));
       bounds.position = LogicalPosition::new(x, y).into();
       bounds.size = LogicalSize::new(width, height).into();
       return Ok(bounds);
@@ -1265,7 +1269,7 @@ impl InnerWebView {
     if let Some(fixed) = self.fixed_parent() {
       self.webview.set_size_request(width, height);
       fixed.move_(&self.webview, x as f64, y as f64);
-      self.fixed_position.set((x as f64, y as f64));
+      self.fixed_position.set(Some((x as f64, y as f64)));
     }
 
     Ok(())
@@ -1499,19 +1503,23 @@ impl InnerWebView {
   {
     // `GtkFixed::put` takes the position, so keep the one in the old `GtkFixed`
     let old_fixed = self.fixed_parent();
-    let (x, y) = if old_fixed.is_some() {
-      self.fixed_position.get()
-    } else {
-      (0.0, 0.0)
-    };
+    let (x, y) = old_fixed
+      .as_ref()
+      .map(|fixed| {
+        self
+          .fixed_position
+          .get()
+          .unwrap_or_else(|| fixed.child_position(&self.webview))
+      })
+      .unwrap_or_default();
 
     self.webview.unparent();
 
     if let Some(fixed) = container.dynamic_cast_ref::<gtk::Fixed>() {
       fixed.put(&self.webview, x, y);
-      self.fixed_position.set((x, y));
+      self.fixed_position.set(Some((x, y)));
     } else {
-      self.fixed_position.set((0.0, 0.0));
+      self.fixed_position.set(None);
       // the size request is how a `GtkFixed` sizes the webview, anywhere else it is a minimum
       // size that keeps the webview and its window from shrinking below the old bounds
       if old_fixed.is_some() {
@@ -1575,4 +1583,174 @@ fn scale_factor_from_x11(xlib: &Xlib, display: *mut _XDisplay, parent: c_ulong) 
   unsafe { (xlib.XGetWindowAttributes)(display, parent, &mut attrs) };
   let scale_factor = unsafe { (*attrs.screen).width as f64 * 25.4 / (*attrs.screen).mwidth as f64 };
   scale_factor / BASE_DPI
+}
+
+#[cfg(test)]
+mod tests {
+  use crate::{Rect, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
+  use dpi::{LogicalPosition, LogicalSize};
+  use gtk::{glib, prelude::*, subclass::prelude::*};
+  use gtk4 as gtk;
+  use std::time::Duration;
+
+  mod derived {
+    use super::*;
+
+    mod imp {
+      use super::*;
+
+      #[derive(Default)]
+      pub struct DerivedFixed;
+
+      #[glib::object_subclass]
+      impl ObjectSubclass for DerivedFixed {
+        const NAME: &'static str = "WryTestDerivedFixed";
+        type Type = super::DerivedFixed;
+        type ParentType = gtk::Fixed;
+      }
+
+      impl ObjectImpl for DerivedFixed {}
+      impl WidgetImpl for DerivedFixed {}
+      impl FixedImpl for DerivedFixed {}
+    }
+
+    glib::wrapper! {
+      pub struct DerivedFixed(ObjectSubclass<imp::DerivedFixed>)
+        @extends gtk::Fixed, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+    }
+  }
+  use derived::DerivedFixed;
+
+  impl DerivedFixed {
+    fn new() -> Self {
+      glib::Object::new()
+    }
+  }
+
+  fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+    Rect {
+      position: LogicalPosition::new(x, y).into(),
+      size: LogicalSize::new(width, height).into(),
+    }
+  }
+
+  fn bounds_of(webview: &crate::WebView) -> (i32, i32, i32, i32) {
+    let bounds = webview.bounds().unwrap();
+    let position = bounds.position.to_logical::<i32>(1.0);
+    let size = bounds.size.to_logical::<i32>(1.0);
+    (position.x, position.y, size.width, size.height)
+  }
+
+  /// The bounds of the webview in its `gtk::Fixed`, after the layout of the window.
+  fn allocation_in(fixed: &gtk::Fixed, webview: &crate::WebView) -> (i32, i32, i32, i32) {
+    layout();
+    let b = webview
+      .webview()
+      .compute_bounds(fixed)
+      .expect("webview is not in the fixed");
+    (
+      b.x() as i32,
+      b.y() as i32,
+      b.width() as i32,
+      b.height() as i32,
+    )
+  }
+
+  /// Lets GTK handle the pending events and lay out the windows.
+  fn layout() {
+    for _ in 0..30 {
+      while gtk::glib::MainContext::default().iteration(false) {}
+      std::thread::sleep(Duration::from_millis(10));
+    }
+  }
+
+  fn window_with(fixed: &impl IsA<gtk::Widget>) -> gtk::Window {
+    // a bar above the container moves it down in the window, as a menu bar does
+    let vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    vbox.append(&gtk::Label::new(Some("bar")));
+    vbox.append(fixed);
+    let window = gtk::Window::new();
+    window.set_child(Some(&vbox));
+    window.present();
+    window
+  }
+
+  // GTK works on the thread that initialized it, so this is the only test that uses it. Run it
+  // with `--ignored` on a machine with a display.
+  #[test]
+  #[ignore = "needs a display"]
+  fn webview_in_a_gtk_fixed_keeps_its_bounds() {
+    gtk::init().expect("GTK needs a display");
+
+    let fixed = gtk::Fixed::new();
+    let _window = window_with(&fixed);
+    let webview = WebViewBuilder::new()
+      .with_bounds(rect(10, 20, 300, 200))
+      .build_gtk(&fixed)
+      .unwrap();
+    assert_eq!(bounds_of(&webview), (10, 20, 300, 200));
+
+    layout();
+    assert_eq!(allocation_in(&fixed, &webview), (10, 20, 300, 200));
+
+    assert_eq!(allocation_in(&fixed, &webview), (10, 20, 300, 200));
+
+    webview.set_visible(false).unwrap();
+    webview.set_bounds(rect(10, 20, 200, 150)).unwrap();
+    webview.set_visible(true).unwrap();
+    assert_eq!(allocation_in(&fixed, &webview), (10, 20, 200, 150));
+
+    // the next layout pass of the `gtk::Fixed` does not undo it
+    webview.set_bounds(rect(40, 50, 120, 90)).unwrap();
+    assert_eq!(bounds_of(&webview), (40, 50, 120, 90));
+    assert_eq!(allocation_in(&fixed, &webview), (40, 50, 120, 90));
+
+    // `reparent` keeps the position
+    let second = gtk::Fixed::new();
+    let _second_window = window_with(&second);
+    webview.reparent(&second).unwrap();
+    assert_eq!(bounds_of(&webview), (40, 50, 120, 90));
+    assert_eq!(allocation_in(&second, &webview), (40, 50, 120, 90));
+
+    // a webview that was not in a `gtk::Fixed` when it was created has bounds when it moves into one
+    let packed = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let _packed_window = window_with(&packed);
+    let webview = WebViewBuilder::new().build_gtk(&packed).unwrap();
+    webview.reparent(&second).unwrap();
+    webview.set_bounds(rect(5, 6, 70, 80)).unwrap();
+    assert_eq!(bounds_of(&webview), (5, 6, 70, 80));
+    assert_eq!(allocation_in(&second, &webview), (5, 6, 70, 80));
+
+    // a type derived from `gtk::Fixed` is a `gtk::Fixed`
+    let derived = DerivedFixed::new();
+    let _derived_window = window_with(&derived);
+    let webview = WebViewBuilder::new()
+      .with_bounds(rect(10, 20, 300, 200))
+      .build_gtk(&derived)
+      .unwrap();
+    assert_eq!(bounds_of(&webview), (10, 20, 300, 200));
+    assert_eq!(
+      allocation_in(derived.upcast_ref(), &webview),
+      (10, 20, 300, 200)
+    );
+
+    // the size request of the `gtk::Fixed` does not keep the webview from shrinking in a `gtk::Box`
+    // (a popup is not managed by the window manager, which could maximize or tile the window)
+    let packed = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let popup = gtk::Window::new();
+    popup.set_child(Some(&packed));
+    popup.set_default_size(100, 80);
+    popup.present();
+    webview.reparent(&packed).unwrap();
+    assert_eq!(webview.webview().size_request(), (-1, -1));
+    layout();
+    let size = webview.webview().compute_bounds(&popup).unwrap();
+    assert!(
+      size.width() < 300.0 && size.height() < 200.0,
+      "the webview did not shrink: {}x{}",
+      size.width(),
+      size.height()
+    );
+  }
 }
