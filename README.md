@@ -9,13 +9,16 @@
 
 Wry is a cross-platform WebView rendering library.
 
-The webview requires a running event loop and a window type that implements [`HasWindowHandle`],
-or a gtk container widget if you need to support X11 and Wayland.
+The webview requires a running event loop and a window type that implements [`HasWindowHandle`].
+On Linux, enable `--features x11` for X11 support or `--features wayland` for native Wayland
+support. Alternatively, use a GTK4 widget via [`WebViewBuilderExtUnix::build_gtk`],
+which works on both X11 and Wayland without a feature flag.
 You can use a windowing library like [`tao`] or [`winit`].
 
 ### Examples
 
-This example leverages the [`HasWindowHandle`] and supports Windows, macOS, iOS, Android and Linux (X11 Only).
+This example leverages the [`HasWindowHandle`] and supports Windows, macOS, iOS, Android,
+Linux X11 (with `--features x11`) and Linux Wayland (with `--features wayland`).
 See the following example using [`winit`]:
 
 ```rust
@@ -45,25 +48,31 @@ let mut app = App::default();
 event_loop.run_app(&mut app).unwrap();
 ```
 
-If you also want to support Wayland too, then we recommend you use [`WebViewBuilderExtUnix::build_gtk`] on Linux.
-See the following example using [`tao`]:
+On Linux, `--features wayland` enables passing a `RawWindowHandle::Wayland` directly to
+[`build`](WebViewBuilder::build). The parent window must be a GTK4 window. Alternatively,
+[`WebViewBuilderExtUnix::build_gtk`] accepts any GTK4 widget and works on both X11 and
+Wayland without a feature flag. See the following example using [`gtk4`] on Linux:
 
 ```rust
-let event_loop = EventLoop::new();
-let window = WindowBuilder::new().build(&event_loop).unwrap();
-
-let builder = WebViewBuilder::new().with_url("https://tauri.app");
-
-#[cfg(not(target_os = "linux"))]
-let webview = builder.build(&window).unwrap();
-#[cfg(target_os = "linux")]
-let webview = builder.build_gtk(window.gtk_window()).unwrap();
+#[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+{
+  use gtk4::prelude::*;
+  gtk4::init().unwrap();
+  let window = gtk4::Window::new();
+  let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+  window.set_child(Some(&vbox));
+  let _webview = WebViewBuilder::new()
+    .with_url("https://tauri.app")
+    .build_gtk(&vbox)
+    .unwrap();
+  window.present();
+}
 ```
 
 ### Child webviews
 
 You can use [`WebViewBuilder::build_as_child`] to create the webview as a child inside another window. This is supported on
-macOS, Windows and Linux (X11 Only).
+macOS, Windows, Linux X11 (with `--features x11`) and Linux Wayland (with `--features wayland`).
 
 ```rust
 #[derive(Default)]
@@ -96,30 +105,28 @@ let mut app = App::default();
 event_loop.run_app(&mut app).unwrap();
 ```
 
-If you want to support X11 and Wayland at the same time, we recommend using
-[`WebViewExtUnix::new_gtk`] or [`WebViewBuilderExtUnix::build_gtk`] with [`gtk::Fixed`].
+With `--features wayland`, [`build_as_child`](WebViewBuilder::build_as_child) also accepts
+Wayland handles and places the webview in a `GtkFixed`. For a GTK-native approach that works
+on both X11 and Wayland without a feature flag, use [`WebViewBuilderExtUnix::build_gtk`] with [`gtk4::Fixed`].
 
 ```rust
-let event_loop = EventLoop::new();
-let window = WindowBuilder::new().build(&event_loop).unwrap();
-
-let builder = WebViewBuilder::new()
-  .with_url("https://tauri.app")
-  .with_bounds(Rect {
-    position: LogicalPosition::new(100, 100).into(),
-    size: LogicalSize::new(200, 200).into(),
-  });
-
-#[cfg(not(target_os = "linux"))]
-let webview = builder.build_as_child(&window).unwrap();
-#[cfg(target_os = "linux")]
-let webview = {
-  let vbox = window.default_vbox().unwrap(); // tao adds a gtk::Box by default
-  let fixed = gtk::Fixed::new();
-  fixed.show_all();
-  vbox.pack_start(&fixed, true, true, 0);
-  builder.build_gtk(&fixed).unwrap()
-};
+#[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+{
+  use gtk4::prelude::*;
+  gtk4::init().unwrap();
+  let window = gtk4::Window::new();
+  let fixed = gtk4::Fixed::new();
+  window.set_child(Some(&fixed));
+  let _webview = WebViewBuilder::new()
+    .with_url("https://tauri.app")
+    .with_bounds(Rect {
+      position: LogicalPosition::new(100, 100).into(),
+      size: LogicalSize::new(200, 200).into(),
+    })
+    .build_gtk(&fixed)
+    .unwrap();
+  window.present();
+}
 ```
 
 ### Platform Considerations
@@ -128,10 +135,10 @@ Here is the underlying web engine each platform uses, and some dependencies you 
 
 #### Linux
 
-[WebKitGTK](https://webkitgtk.org/) is used to provide webviews on Linux which requires GTK,
+[WebKitGTK](https://webkitgtk.org/) 6 is used to provide webviews on Linux which requires GTK4,
 so if the windowing library doesn't support GTK (as in [`winit`])
-you'll need to call [`gtk::init`] before creating the webview and then call [`gtk::main_iteration_do`] alongside
-your windowing library event loop.
+you'll need to call [`gtk4::init`] before creating the webview and then pump GTK events alongside
+your windowing library event loop using `wry::pump_platform_events()`.
 
 ```rust
 #[derive(Default)]
@@ -154,10 +161,7 @@ impl ApplicationHandler for App {
 
   // Advance GTK event loop <!----- IMPORTANT
   fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-    #[cfg(target_os = "linux")]
-    while gtk::events_pending() {
-      gtk::main_iteration_do(false);
-    }
+    wry::pump_platform_events();
   }
 }
 
@@ -171,19 +175,19 @@ event_loop.run_app(&mut app).unwrap();
 ###### Arch Linux / Manjaro:
 
 ```bash
-sudo pacman -S webkit2gtk-4.1
+sudo pacman -S webkitgtk-6.0
 ```
 
 ###### Debian / Ubuntu:
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev
+sudo apt install libwebkitgtk-6.0-dev
 ```
 
 ###### Fedora
 
 ```bash
-sudo dnf install gtk3-devel webkit2gtk4.1-devel
+sudo dnf install gtk4-devel webkitgtk6.0-devel
 ```
 
 ###### Nix & NixOS
@@ -196,7 +200,7 @@ let
    pkgs = import (fetchTarball("channel:nixpkgs-unstable")) { };
    packages = with pkgs; [
      pkg-config
-     webkitgtk_4_1
+     webkitgtk_6_0
    ];
  in
  pkgs.mkShell {
@@ -215,7 +219,7 @@ nix-shell shell.nix
 
 (specifications->manifest
   '("pkg-config"                ; Helper tool used when compiling
-    "webkitgtk"                 ; Web content engine fot GTK+
+    "webkitgtk"                 ; Web content engine for GTK+
  ))
 ```
 
@@ -277,13 +281,17 @@ Wry uses a set of feature flags to toggle several advanced features.
 - `os-webview` (default): Enables the default WebView framework on the platform. This must be enabled
   for the crate to work. This feature was added in preparation of other ports like cef and servo.
 - `x11` (default): Enables x11 support and dependencies on Linux.
+- `wayland`: Enables passing Wayland window handles to `WebViewBuilder::build` and
+  `WebViewBuilder::build_as_child` on Linux.
 - `serde`: Enables `dpi`'s `serde` feature.
 - `devtools`: Enables devtools on release builds. Devtools are always enabled in debug builds.
   On **macOS**, enabling devtools, requires calling private APIs so you should not enable this flag in release
   build if your app needs to publish to App Store.
 - `mac-proxy`: Enables `WebViewBuilder::with_proxy_config` on macOS.
 - `linux-body`: Enables body support of custom protocol request on Linux. Requires
-  WebKit2GTK v2.40 or above.
+  WebKit2GTK v2.40 or above (the gtk4-webkit6 backend requires WebKitGTK 6.x, so this
+  is always satisfied). Without this feature, `request.body()` in a custom protocol
+  handler always returns an empty slice on Linux.
 - `tracing`: enables [`tracing`] for `evaluate_script`, `ipc_handler`, and `custom_protocols`.
 
 ### Partners
