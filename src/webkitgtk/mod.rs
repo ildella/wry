@@ -320,6 +320,7 @@ impl InnerWebView {
     (window, vbox)
   }
 
+  #[cfg(any(feature = "x11", feature = "wayland"))]
   fn scale_factor_for_gtk_window(window: &gtk::Window) -> f64 {
     use webkit6::prelude::NativeExt;
     // GDK 4.12+ returns a fractional f64 scale via surface().scale() for both
