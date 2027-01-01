@@ -782,6 +782,26 @@ impl InnerWebView {
           let is_audio = media_request.is_for_audio_device();
           let is_video = media_request.is_for_video_device();
 
+          // webkit6 0.6 keeps the 2.42 display-device flag crate-private, so a
+          // user-media request that is neither microphone nor camera is one.
+          let is_display = !is_audio && !is_video;
+
+          if is_display {
+            // Screen sharing request
+            let response = permission_handler(PermissionKind::DisplayCapture);
+            return match response {
+              PermissionResponse::Allow => {
+                request.allow();
+                true
+              }
+              PermissionResponse::Deny => {
+                request.deny();
+                true
+              }
+              PermissionResponse::Default => false,
+            };
+          }
+
           // For combined audio+video requests, check each individually.
           // Deny wins: if either is denied, deny the whole request.
           let mut allow = true;

@@ -38,8 +38,9 @@ pub enum PermissionKind {
   /// ## Platform-specific
   ///
   /// - **Windows**: Supported via `COREWEBVIEW2_PERMISSION_KIND_SCREEN_CAPTURE`.
-  /// - **Linux**: Not routed through the permission handler; webkit6 handles `getDisplayMedia`
-  ///   natively at the compositor/OS level.
+  /// - **Linux**: Routed via `UserMediaPermissionRequest` when the request is for
+  ///   neither microphone nor camera (the display-device flag is not exposed by
+  ///   the webkit6 crate).
   /// - **macOS / Android / iOS**: Not yet supported by platform backends.
   DisplayCapture,
   /// Midi access permission.
