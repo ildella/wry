@@ -13,13 +13,16 @@
 //!
 //! Wry is a cross-platform WebView rendering library.
 //!
-//! The webview requires a running event loop and a window type that implements [`HasWindowHandle`],
-//! or a gtk container widget if you need to support X11 and Wayland.
+//! The webview requires a running event loop and a window type that implements [`HasWindowHandle`].
+//! On Linux, enable `--features x11` for X11 support or `--features wayland` for native Wayland
+//! support. Alternatively, use a GTK4 widget via [`WebViewBuilderExtUnix::build_gtk`],
+//! which works on both X11 and Wayland without a feature flag.
 //! You can use a windowing library like [`tao`] or [`winit`].
 //!
 //! ## Examples
 //!
-//! This example leverages the [`HasWindowHandle`] and supports Windows, macOS, iOS, Android and Linux (X11 Only).
+//! This example leverages the [`HasWindowHandle`] and supports Windows, macOS, iOS, Android,
+//! Linux X11 (with `--features x11`) and Linux Wayland (with `--features wayland`).
 //! See the following example using [`winit`]:
 //!
 //! ```no_run
@@ -51,31 +54,36 @@
 //! event_loop.run_app(&mut app).unwrap();
 //! ```
 //!
-//! If you also want to support Wayland too, then we recommend you use [`WebViewBuilderExtUnix::build_gtk`] on Linux.
-//! See the following example using [`tao`]:
+//! On Linux, `--features wayland` enables passing a `RawWindowHandle::Wayland` directly to
+//! [`build`](WebViewBuilder::build). The parent window must be a GTK4 window — a foreign
+//! toolkit's `wl_surface` will not be found and returns an error. Alternatively,
+//! [`WebViewBuilderExtUnix::build_gtk`] accepts any GTK4 widget and works on both X11 and
+//! Wayland without a feature flag. See the following example using [`gtk4`] on Linux:
 //!
 //! ```no_run
 //! # use wry::WebViewBuilder;
-//! # use tao::{window::WindowBuilder, event_loop::EventLoop};
-//! # #[cfg(target_os = "linux")]
-//! # use tao::platform::unix::WindowExtUnix;
-//! # #[cfg(target_os = "linux")]
+//! # #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 //! # use wry::WebViewBuilderExtUnix;
-//! let event_loop = EventLoop::new();
-//! let window = WindowBuilder::new().build(&event_loop).unwrap();
-//!
-//! let builder = WebViewBuilder::new().with_url("https://tauri.app");
-//!
-//! #[cfg(not(target_os = "linux"))]
-//! let webview = builder.build(&window).unwrap();
-//! #[cfg(target_os = "linux")]
-//! let webview = builder.build_gtk(window.gtk_window()).unwrap();
+//! # #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+//! # use gtk4::prelude::*;
+//! #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+//! {
+//!   gtk4::init().unwrap();
+//!   let window = gtk4::Window::new();
+//!   let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+//!   window.set_child(Some(&vbox));
+//!   let _webview = WebViewBuilder::new()
+//!     .with_url("https://tauri.app")
+//!     .build_gtk(&vbox)
+//!     .unwrap();
+//!   window.present();
+//! }
 //! ```
 //!
 //! ## Child webviews
 //!
 //! You can use [`WebViewBuilder::build_as_child`] to create the webview as a child inside another window. This is supported on
-//! macOS, Windows and Linux (X11 Only).
+//! macOS, Windows, Linux X11 (with `--features x11`) and Linux Wayland (with `--features wayland`).
 //!
 //! ```no_run
 //! # use wry::{WebViewBuilder, raw_window_handle, Rect, dpi::*};
@@ -110,37 +118,32 @@
 //! event_loop.run_app(&mut app).unwrap();
 //! ```
 //!
-//! If you want to support X11 and Wayland at the same time, we recommend using
-//! [`WebViewExtUnix::new_gtk`] or [`WebViewBuilderExtUnix::build_gtk`] with [`gtk::Fixed`].
+//! With `--features wayland`, [`build_as_child`](WebViewBuilder::build_as_child) also accepts
+//! Wayland handles and places the webview in a `GtkFixed`. For a GTK-native approach that works
+//! on both X11 and Wayland without a feature flag, use [`WebViewBuilderExtUnix::build_gtk`] with [`gtk4::Fixed`].
 //!
 //! ```no_run
-//! # use wry::{WebViewBuilder, raw_window_handle, Rect, dpi::*};
-//! # use tao::{window::WindowBuilder, event_loop::EventLoop};
-//! # #[cfg(target_os = "linux")]
+//! # use wry::{WebViewBuilder, Rect, dpi::*};
+//! # #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
 //! # use wry::WebViewBuilderExtUnix;
-//! # #[cfg(target_os = "linux")]
-//! # use tao::platform::unix::WindowExtUnix;
-//! let event_loop = EventLoop::new();
-//! let window = WindowBuilder::new().build(&event_loop).unwrap();
-//!
-//! let builder = WebViewBuilder::new()
-//!   .with_url("https://tauri.app")
-//!   .with_bounds(Rect {
-//!     position: LogicalPosition::new(100, 100).into(),
-//!     size: LogicalSize::new(200, 200).into(),
-//!   });
-//!
-//! #[cfg(not(target_os = "linux"))]
-//! let webview = builder.build_as_child(&window).unwrap();
-//! #[cfg(target_os = "linux")]
-//! let webview = {
-//!   # use gtk::prelude::*;
-//!   let vbox = window.default_vbox().unwrap(); // tao adds a gtk::Box by default
-//!   let fixed = gtk::Fixed::new();
-//!   fixed.show_all();
-//!   vbox.pack_start(&fixed, true, true, 0);
-//!   builder.build_gtk(&fixed).unwrap()
-//! };
+//! # #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+//! # use gtk4::prelude::*;
+//! #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+//! {
+//!   gtk4::init().unwrap();
+//!   let window = gtk4::Window::new();
+//!   let fixed = gtk4::Fixed::new();
+//!   window.set_child(Some(&fixed));
+//!   let _webview = WebViewBuilder::new()
+//!     .with_url("https://tauri.app")
+//!     .with_bounds(Rect {
+//!       position: LogicalPosition::new(100, 100).into(),
+//!       size: LogicalSize::new(200, 200).into(),
+//!     })
+//!     .build_gtk(&fixed)
+//!     .unwrap();
+//!   window.present();
+//! }
 //! ```
 //!
 //! ## Platform Considerations
@@ -149,10 +152,10 @@
 //!
 //! ### Linux
 //!
-//! [WebKitGTK](https://webkitgtk.org/) is used to provide webviews on Linux which requires GTK,
+//! [WebKitGTK](https://webkitgtk.org/) 6 is used to provide webviews on Linux which requires GTK4,
 //! so if the windowing library doesn't support GTK (as in [`winit`])
-//! you'll need to call [`gtk::init`] before creating the webview and then call [`gtk::main_iteration_do`] alongside
-//! your windowing library event loop.
+//! you'll need to call [`gtk4::init`] before creating the webview and then pump GTK events alongside
+//! your windowing library event loop using [`gtk4::glib::MainContext::default()`].
 //!
 //! ```no_run
 //! # use wry::{WebView, WebViewBuilder};
@@ -177,10 +180,7 @@
 //!
 //!   // Advance GTK event loop <!----- IMPORTANT
 //!   fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
-//!     #[cfg(target_os = "linux")]
-//!     while gtk::events_pending() {
-//!       gtk::main_iteration_do(false);
-//!     }
+//!     wry::pump_platform_events();
 //!   }
 //! }
 //!
@@ -194,19 +194,19 @@
 //! ##### Arch Linux / Manjaro:
 //!
 //! ```bash
-//! sudo pacman -S webkit2gtk-4.1
+//! sudo pacman -S webkitgtk-6.0
 //! ```
 //!
 //! ##### Debian / Ubuntu:
 //!
 //! ```bash
-//! sudo apt install libwebkit2gtk-4.1-dev
+//! sudo apt install libwebkitgtk-6.0-dev
 //! ```
 //!
 //! ##### Fedora
 //!
 //! ```bash
-//! sudo dnf install gtk3-devel webkit2gtk4.1-devel
+//! sudo dnf install gtk4-devel webkitgtk6.0-devel
 //! ```
 //!
 //! ##### Nix & NixOS
@@ -219,7 +219,7 @@
 //!    pkgs = import (fetchTarball("channel:nixpkgs-unstable")) { };
 //!    packages = with pkgs; [
 //!      pkg-config
-//!      webkitgtk_4_1
+//!      webkitgtk_6_0
 //!    ];
 //!  in
 //!  pkgs.mkShell {
@@ -238,7 +238,7 @@
 //!
 //! (specifications->manifest
 //!   '("pkg-config"                ; Helper tool used when compiling
-//!     "webkitgtk"                 ; Web content engine fot GTK+
+//!     "webkitgtk"                 ; Web content engine for GTK+
 //!  ))
 //! ```
 //!
@@ -300,13 +300,17 @@
 //! - `os-webview` (default): Enables the default WebView framework on the platform. This must be enabled
 //!   for the crate to work. This feature was added in preparation of other ports like cef and servo.
 //! - `x11` (default): Enables x11 support and dependencies on Linux.
+//! - `wayland`: Enables passing Wayland window handles to [`build`](WebViewBuilder::build) and
+//!   [`build_as_child`](WebViewBuilder::build_as_child) on Linux.
 //! - `serde`: Enables `dpi`'s `serde` feature.
 //! - `devtools`: Enables devtools on release builds. Devtools are always enabled in debug builds.
 //!   On **macOS**, enabling devtools, requires calling private APIs so you should not enable this flag in release
 //!   build if your app needs to publish to App Store.
 //! - `mac-proxy`: Enables `WebViewBuilder::with_proxy_config` on macOS.
 //! - `linux-body`: Enables body support of custom protocol request on Linux. Requires
-//!   WebKit2GTK v2.40 or above.
+//!   WebKit2GTK v2.40 or above (the gtk4-webkit6 backend requires WebKitGTK 6.x, so this
+//!   is always satisfied). Without this feature, `request.body()` in a custom protocol
+//!   handler always returns an empty slice on Linux.
 //! - `tracing`: enables [`tracing`] for `evaluate_script`, `ipc_handler`, and `custom_protocols`.
 //!
 //! ## Partners
@@ -454,6 +458,115 @@ impl RequestAsyncResponder {
   }
 }
 
+/// An opaque handle to the underlying platform webview instance.
+///
+/// Obtained from [`NewWindowOpener`] or [`NewWindowResponse::Create`].
+/// Use the platform-specific extension traits to access the underlying type:
+/// - Linux/BSD: [`WebViewHandleExtUnix`]
+/// - Windows: [`WebViewHandleExtWindows`]
+/// - macOS: [`WebViewHandleExtDarwin`]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Debug, Clone)]
+pub struct WebViewHandle(
+  #[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd",
+  ))]
+  pub(crate) webkit6::WebView,
+  #[cfg(windows)] pub(crate) ICoreWebView2,
+  #[cfg(target_os = "macos")] pub(crate) Retained<objc2_web_kit::WKWebView>,
+);
+
+/// Additional methods on [`WebViewHandle`] specific to Linux and BSD.
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+pub trait WebViewHandleExtUnix {
+  /// Returns a reference to the underlying `webkit6::WebView`.
+  fn as_webkit_webview(&self) -> &webkit6::WebView;
+  /// Consumes the handle and returns the underlying `webkit6::WebView`.
+  fn into_webkit_webview(self) -> webkit6::WebView;
+}
+
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+impl WebViewHandleExtUnix for WebViewHandle {
+  fn as_webkit_webview(&self) -> &webkit6::WebView {
+    &self.0
+  }
+  fn into_webkit_webview(self) -> webkit6::WebView {
+    self.0
+  }
+}
+
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+impl WebViewHandle {
+  /// Wraps an existing [`webkit6::WebView`] in an opaque handle.
+  ///
+  /// Useful when answering [`WebViewBuilder::with_new_window_req_handler`]
+  /// with a webview the embedder created itself, e.g. for
+  /// [`NewWindowResponse::Create`] or [`WebViewBuilderExtUnix::with_related_view`].
+  pub fn from_webkit_webview(webview: webkit6::WebView) -> Self {
+    Self(webview)
+  }
+}
+
+/// Additional methods on [`WebViewHandle`] specific to Windows.
+#[cfg(windows)]
+pub trait WebViewHandleExtWindows {
+  /// Returns a reference to the underlying `ICoreWebView2`.
+  fn as_core_webview2(&self) -> &ICoreWebView2;
+  /// Consumes the handle and returns the underlying `ICoreWebView2`.
+  fn into_core_webview2(self) -> ICoreWebView2;
+}
+
+#[cfg(windows)]
+impl WebViewHandleExtWindows for WebViewHandle {
+  fn as_core_webview2(&self) -> &ICoreWebView2 {
+    &self.0
+  }
+  fn into_core_webview2(self) -> ICoreWebView2 {
+    self.0
+  }
+}
+
+/// Additional methods on [`WebViewHandle`] specific to macOS.
+#[cfg(target_os = "macos")]
+pub trait WebViewHandleExtDarwin {
+  /// Returns a reference to the underlying `WKWebView`.
+  fn as_wk_webview(&self) -> &Retained<objc2_web_kit::WKWebView>;
+  /// Consumes the handle and returns the underlying `WKWebView`.
+  fn into_wk_webview(self) -> Retained<objc2_web_kit::WKWebView>;
+}
+
+#[cfg(target_os = "macos")]
+impl WebViewHandleExtDarwin for WebViewHandle {
+  fn as_wk_webview(&self) -> &Retained<objc2_web_kit::WKWebView> {
+    &self.0
+  }
+  fn into_wk_webview(self) -> Retained<objc2_web_kit::WKWebView> {
+    self.0
+  }
+}
+
 /// Response for the new window request handler.
 ///
 /// See [`WebViewBuilder::with_new_window_req_handler`].
@@ -468,20 +581,7 @@ pub enum NewWindowResponse {
   /// **Windows**: The webview must use the same environment as the caller webview. See [`WebViewBuilderExtWindows::with_environment`].
   /// **macOS**: The webview must use the same configuration as the caller webview. See [`WebViewBuilderExtMacos::with_webview_configuration`].
   #[cfg(not(any(target_os = "android", target_os = "ios")))]
-  Create {
-    #[cfg(any(
-      target_os = "linux",
-      target_os = "dragonfly",
-      target_os = "freebsd",
-      target_os = "netbsd",
-      target_os = "openbsd",
-    ))]
-    webview: webkit2gtk::WebView,
-    #[cfg(windows)]
-    webview: ICoreWebView2,
-    #[cfg(target_os = "macos")]
-    webview: Retained<objc2_web_kit::WKWebView>,
-  },
+  Create { webview: WebViewHandle },
   /// Deny the window from being opened.
   Deny,
 }
@@ -489,29 +589,19 @@ pub enum NewWindowResponse {
 /// Information about the webview that initiated a new window request.
 #[derive(Debug)]
 pub struct NewWindowOpener {
-  /// The instance of the webview that initiated the new window request.
+  /// The opener webview handle.
   ///
-  /// This must be set as the related view of the new webview. See [`WebViewBuilderExtUnix::with_related_view`].
-  #[cfg(any(
-    target_os = "linux",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-  ))]
-  pub webview: webkit2gtk::WebView,
-  /// The instance of the webview that initiated the new window request.
-  #[cfg(windows)]
-  pub webview: ICoreWebView2,
-  /// The environment of the webview that initiated the new window request.
+  /// On Linux, pass this to [`WebViewBuilderExtUnix::with_related_view`] when creating
+  /// the new webview. On Windows, use the `environment` field. On macOS, use
+  /// `target_configuration`.
+  #[cfg(not(any(target_os = "android", target_os = "ios")))]
+  pub webview: WebViewHandle,
+  /// The environment of the opener webview (Windows only).
   ///
-  /// The target webview environment **MUST** match the environment of the opener webview. See [`WebViewBuilderExtWindows::with_environment`].
+  /// The target webview environment **MUST** match the environment of the opener. See [`WebViewBuilderExtWindows::with_environment`].
   #[cfg(windows)]
   pub environment: ICoreWebView2Environment,
-  /// The instance of the webview that initiated the new window request.
-  #[cfg(target_os = "macos")]
-  pub webview: Retained<objc2_web_kit::WKWebView>,
-  /// Configuration of the target webview.
+  /// Configuration to pass to the new webview (macOS only).
   ///
   /// This **MUST** be used when creating the target webview. See [`WebViewBuilderExtMacos::with_webview_configuration`].
   #[cfg(target_os = "macos")]
@@ -785,7 +875,7 @@ struct WebViewAttributes<'a> {
 
   /// The webview bounds. Defaults to `x: 0, y: 0, width: 200, height: 200`.
   /// This is only effective if the webview was created by [`WebViewBuilder::new_as_child`]
-  /// or on Linux, if was created by [`WebViewExtUnix::new_gtk`] or [`WebViewBuilderExtUnix::build_gtk`] with [`gtk::Fixed`].
+  /// or on Linux, if was created by [`WebViewExtUnix::new_gtk`] or [`WebViewBuilderExtUnix::build_gtk`] with [`gtk4::Fixed`].
   pub bounds: Option<Rect>,
 
   /// Whether background throttling should be disabled.
@@ -1497,7 +1587,7 @@ impl<'a> WebViewBuilder<'a> {
   }
 
   /// Specify the webview position relative to its parent if it will be created as a child
-  /// or if created using [`WebViewBuilderExtUnix::build_gtk`] with [`gtk::Fixed`].
+  /// or if created using [`WebViewBuilderExtUnix::build_gtk`] with [`gtk4::Fixed`].
   ///
   /// See [`WebView::set_bounds`] for the Windows and macOS child coordinate space and units.
   ///
@@ -1558,16 +1648,21 @@ impl<'a> WebViewBuilder<'a> {
   ///
   /// - **Linux**: Only X11 is supported, if you want to support Wayland too, use [`WebViewBuilderExtUnix::build_gtk`].
   ///
-  ///   Although this method only needs an X11 window handle, we use webkit2gtk, so you still need to initialize gtk
-  ///   by callling [`gtk::init`] and advance its loop alongside your event loop using [`gtk::main_iteration_do`].
-  ///   Checkout the [Platform Considerations](https://docs.rs/wry/latest/wry/#platform-considerations) section in the crate root documentation.
+  /// - **Linux X11** (`--features x11`): The GTK window is reparented under the X11 window via
+  ///   `XReparentWindow`. The webview will not auto-resize; call [`WebView::set_bounds`] manually.
+  /// - **Linux Wayland** (`--features wayland`): Accepts a `RawWindowHandle::Wayland` handle.
+  ///   The backend locates the GTK4 window owning that Wayland surface. The parent window must be
+  ///   a GTK4 window; a foreign-toolkit surface returns an error.
+  ///   Use [`WebViewBuilderExtUnix::build_gtk`] for a feature-flag-free GTK-native alternative.
+  /// - **Linux**: wry uses webkit6 (WebKitGTK 6), so you need to call [`gtk4::init`] and advance
+  ///   the GTK loop alongside your event loop via [`gtk4::glib::MainContext::default()`].
+  ///   See the [Platform Considerations](https://docs.rs/wry/latest/wry/#platform-considerations) section.
   /// - **Windows**: The webview will auto-resize when the passed handle is resized.
-  /// - **Linux (X11)**: Unlike macOS and Windows, the webview will not auto-resize and you'll need to call [`WebView::set_bounds`] manually.
   ///
   /// # Panics:
   ///
   /// - Panics if the provided handle was not supported or invalid.
-  /// - Panics on Linux, if [`gtk::init`] was not called in this thread.
+  /// - Panics on Linux, if [`gtk4::init`] was not called in this thread.
   pub fn build<W: HasWindowHandle>(self, window: &'a W) -> Result<WebView> {
     self.error?;
 
@@ -1581,21 +1676,20 @@ impl<'a> WebViewBuilder<'a> {
   /// - **Windows**: This will create the webview as a child window of the `parent` window.
   /// - **macOS**: This will create the webview as a `NSView` subview of the `parent` window's
   ///   content view.
-  /// - **Linux**: This will create the webview as a child window of the `parent` window. Only X11
-  ///   is supported. This method won't work on Wayland.
-  ///
-  ///   Although this methods only needs an X11 window handle, you use webkit2gtk, so you still need to initialize gtk
-  ///   by callling [`gtk::init`] and advance its loop alongside your event loop using [`gtk::main_iteration_do`].
-  ///   Checkout the [Platform Considerations](https://docs.rs/wry/latest/wry/#platform-considerations) section in the crate root documentation.
-  ///
-  ///   If you want to support child webviews on X11 and Wayland at the same time,
-  ///   we recommend using [`WebViewBuilderExtUnix::build_gtk`] with [`gtk::Fixed`].
+  /// - **Linux X11** (`--features x11`): Creates a child X11 window reparented under the parent.
+  /// - **Linux Wayland** (`--features wayland`): Accepts a `RawWindowHandle::Wayland` handle and
+  ///   positions the webview in a `GtkFixed` at `bounds.position`. The parent window must be a
+  ///   GTK4 window. Use [`WebViewBuilderExtUnix::build_gtk`] with [`gtk4::Fixed`] for a
+  ///   feature-flag-free GTK-native alternative that works on both X11 and Wayland.
+  /// - **Linux**: wry uses webkit6 (WebKitGTK 6), so you need to call [`gtk4::init`] and advance
+  ///   the GTK loop alongside your event loop via [`gtk4::glib::MainContext::default()`].
+  ///   See the [Platform Considerations](https://docs.rs/wry/latest/wry/#platform-considerations) section.
   /// - **Android/iOS:** Unsupported.
   ///
   /// # Panics:
   ///
-  /// - Panics if the provided handle was not support or invalid.
-  /// - Panics on Linux, if [`gtk::init`] was not called in this thread.
+  /// - Panics if the provided handle was not supported or invalid.
+  /// - Panics on Linux, if [`gtk4::init`] was not called in this thread.
   pub fn build_as_child<W: HasWindowHandle>(self, window: &'a W) -> Result<WebView> {
     self.error?;
 
@@ -2072,7 +2166,31 @@ impl WebViewBuilderExtAndroid for WebViewBuilder<'_> {
 #[derive(Default)]
 pub(crate) struct PlatformSpecificWebViewAttributes {
   extension_path: Option<PathBuf>,
-  related_view: Option<webkit2gtk::WebView>,
+  related_view: Option<webkit6::WebView>,
+  hardware_acceleration_policy: Option<HardwareAccelerationPolicy>,
+}
+
+/// Hardware acceleration policy for the WebKitGTK webview.
+///
+/// - [`HardwareAccelerationPolicy::Always`] — GPU compositing is always enabled
+///   (default WebKit behaviour).
+/// - [`HardwareAccelerationPolicy::Never`] — forces software rendering. Useful
+///   for headless environments, CI runners, or systems without a working EGL/DRM stack
+///   where GPU compositing causes a blank or corrupted webview.
+#[cfg(any(
+  target_os = "linux",
+  target_os = "dragonfly",
+  target_os = "freebsd",
+  target_os = "netbsd",
+  target_os = "openbsd",
+))]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HardwareAccelerationPolicy {
+  /// GPU compositing always enabled (WebKit default).
+  Always,
+  /// Force software rendering.
+  Never,
 }
 
 #[cfg(any(
@@ -2083,26 +2201,33 @@ pub(crate) struct PlatformSpecificWebViewAttributes {
   target_os = "openbsd",
 ))]
 pub trait WebViewBuilderExtUnix<'a> {
-  /// Consume the builder and create the webview inside a GTK container widget, such as GTK window.
+  /// Consume the builder and create the webview inside a GTK4 widget, such as a GTK window.
   ///
-  /// - If the container is [`gtk::Box`], or a type derived from it, it is added using [`Box::pack_start(webview, true, true, 0)`](gtk::prelude::BoxExt::pack_start).
-  /// - If the container is [`gtk::Fixed`], or a type derived from it, its [size request](gtk::prelude::WidgetExt::set_size_request) will be set using the (width, height) bounds passed in
-  ///   and will be added to the container using [`Fixed::put`](gtk::prelude::FixedExt::put) using the (x, y) bounds passed in.
-  /// - For all other containers, it will be added using [`gtk::prelude::ContainerExt::add`]
+  /// - If the widget is [`gtk4::Box`], or a type derived from it, the webview is appended using [`gtk4::prelude::BoxExt::append`].
+  /// - If the widget is [`gtk4::Fixed`], or a type derived from it, its [size request](gtk4::prelude::WidgetExt::set_size_request) will be set
+  ///   using the (width, height) bounds passed in and it will be placed using
+  ///   [`Fixed::put`](gtk4::prelude::FixedExt::put) at the (x, y) bounds passed in.
+  /// - If the widget is a [`gtk4::Window`], the webview is set as its child.
   ///
   /// # Panics:
   ///
-  /// - Panics if [`gtk::init`] was not called in this thread.
+  /// - Panics if [`gtk4::init`] was not called in this thread.
   fn build_gtk<W>(self, widget: &'a W) -> Result<WebView>
   where
-    W: gtk::prelude::IsA<gtk::Container>;
+    W: webkit6::gtk::prelude::IsA<webkit6::gtk::Widget>;
 
   /// Set the path from which to load extensions from.
   fn with_extensions_path(self, path: impl Into<PathBuf>) -> Self;
 
-  /// Creates a new webview sharing the same web process with the provided webview.
-  /// Useful if you need to link a webview to another, for instance when using the [`WebViewBuilder::with_new_window_req_handler`].
-  fn with_related_view(self, webview: webkit2gtk::WebView) -> Self;
+  /// Creates a new webview sharing the same web process as the opener.
+  ///
+  /// Pass the [`WebViewHandle`] obtained from [`NewWindowOpener::webview`].
+  fn with_related_view(self, webview: WebViewHandle) -> Self;
+
+  /// Set the hardware acceleration policy for the webview.
+  ///
+  /// See [`HardwareAccelerationPolicy`] for the available options.
+  fn with_hardware_acceleration_policy(self, policy: HardwareAccelerationPolicy) -> Self;
 }
 
 #[cfg(any(
@@ -2115,7 +2240,7 @@ pub trait WebViewBuilderExtUnix<'a> {
 impl<'a> WebViewBuilderExtUnix<'a> for WebViewBuilder<'a> {
   fn build_gtk<W>(self, widget: &'a W) -> Result<WebView>
   where
-    W: gtk::prelude::IsA<gtk::Container>,
+    W: webkit6::gtk::prelude::IsA<webkit6::gtk::Widget>,
   {
     self.error?;
 
@@ -2128,8 +2253,13 @@ impl<'a> WebViewBuilderExtUnix<'a> for WebViewBuilder<'a> {
     self
   }
 
-  fn with_related_view(mut self, webview: webkit2gtk::WebView) -> Self {
-    self.platform_specific.related_view.replace(webview);
+  fn with_related_view(mut self, webview: WebViewHandle) -> Self {
+    self.platform_specific.related_view.replace(webview.0);
+    self
+  }
+
+  fn with_hardware_acceleration_policy(mut self, policy: HardwareAccelerationPolicy) -> Self {
+    self.platform_specific.hardware_acceleration_policy = Some(policy);
     self
   }
 }
@@ -2321,7 +2451,7 @@ impl WebView {
   /// Set the webview bounds.
   ///
   /// Use this method with a webview created using [`WebViewBuilder::build_as_child`]
-  /// or [`WebViewBuilderExtUnix::build_gtk`] with [`gtk::Fixed`].
+  /// or [`WebViewBuilderExtUnix::build_gtk`] with [`gtk4::Fixed`].
   ///
   /// # Platform-specific:
   ///
@@ -2394,6 +2524,28 @@ pub enum DragDropEvent {
 #[cfg_attr(docsrs, doc(cfg(feature = "os-webview")))]
 pub fn webview_version() -> Result<String> {
   platform_webview_version()
+}
+
+/// Pump pending platform events to advance GTK/GLib state.
+///
+/// On Linux, wry embeds WebKitGTK which relies on the GLib main loop for
+/// network requests, rendering callbacks, IPC, and JavaScript execution.
+/// When you drive your own event loop (e.g. winit) you must call this
+/// once per outer-loop iteration so that GTK/GLib can process its pending work.
+///
+/// ```no_run
+/// // Inside your event-loop's about_to_wait / poll hook:
+/// wry::pump_platform_events();
+/// ```
+///
+/// ## Platform-specific
+///
+/// - **Linux**: Drains all pending GLib [`MainContext`](webkit6::glib::MainContext) events.
+/// - **Other platforms**: No-op — the function is only exported on Linux/BSD.
+#[cfg(gtk)]
+#[cfg_attr(docsrs, doc(cfg(gtk)))]
+pub fn pump_platform_events() {
+  while webkit6::glib::MainContext::default().iteration(false) {}
 }
 
 /// The [memory usage target level][1]. There are two levels 'Low' and 'Normal' and the default
@@ -2487,47 +2639,48 @@ impl WebViewExtWindows for WebView {
 /// Additional methods on `WebView` that are specific to Linux.
 #[cfg(gtk)]
 pub trait WebViewExtUnix: Sized {
-  /// Create the webview inside a GTK container widget, such as GTK window.
+  /// Create the webview inside a GTK4 widget, such as a GTK window.
   ///
-  /// - If the container is [`gtk::Box`], or a type derived from it, it is added using [`Box::pack_start(webview, true, true, 0)`](gtk::prelude::BoxExt::pack_start).
-  /// - If the container is [`gtk::Fixed`], or a type derived from it, its [size request](gtk::prelude::WidgetExt::set_size_request) will be set using the (width, height) bounds passed in
-  ///   and will be added to the container using [`Fixed::put`](gtk::prelude::FixedExt::put) using the (x, y) bounds passed in.
-  /// - For all other containers, it will be added using [`gtk::prelude::ContainerExt::add`]
+  /// - If the widget is [`gtk4::Box`], or a type derived from it, the webview is appended using [`gtk4::prelude::BoxExt::append`].
+  /// - If the widget is [`gtk4::Fixed`], or a type derived from it, its [size request](gtk4::prelude::WidgetExt::set_size_request) will be set
+  ///   using the (width, height) bounds passed in and it will be placed using
+  ///   [`Fixed::put`](gtk4::prelude::FixedExt::put) at the (x, y) bounds passed in.
+  /// - If the widget is a [`gtk4::Window`], the webview is set as its child.
   ///
   /// # Panics:
   ///
-  /// - Panics if [`gtk::init`] was not called in this thread.
+  /// - Panics if [`gtk4::init`] was not called in this thread.
   fn new_gtk<W>(widget: &W) -> Result<Self>
   where
-    W: gtk::prelude::IsA<gtk::Container>;
+    W: webkit6::gtk::prelude::IsA<webkit6::gtk::Widget>;
 
-  /// Returns Webkit2gtk Webview handle
-  fn webview(&self) -> webkit2gtk::WebView;
+  /// Returns the `webkit6::WebView` handle.
+  fn webview(&self) -> webkit6::WebView;
 
-  /// Attaches this webview to the given Widget and removes it from the current one.
+  /// Attaches this webview to the given GTK widget and removes it from the current one.
   ///
-  /// A webview that moves from one [`gtk::Fixed`] to another keeps its position.
-  fn reparent<W>(&self, widget: &W) -> Result<()>
+  /// A webview that moves from one [`gtk4::Fixed`] to another keeps its position.
+  fn reparent_gtk<W>(&self, widget: &W) -> Result<()>
   where
-    W: gtk::prelude::IsA<gtk::Container>;
+    W: webkit6::gtk::prelude::IsA<webkit6::gtk::Widget>;
 }
 
 #[cfg(gtk)]
 impl WebViewExtUnix for WebView {
   fn new_gtk<W>(widget: &W) -> Result<Self>
   where
-    W: gtk::prelude::IsA<gtk::Container>,
+    W: webkit6::gtk::prelude::IsA<webkit6::gtk::Widget>,
   {
     WebViewBuilder::new().build_gtk(widget)
   }
 
-  fn webview(&self) -> webkit2gtk::WebView {
+  fn webview(&self) -> webkit6::WebView {
     self.webview.webview.clone()
   }
 
-  fn reparent<W>(&self, widget: &W) -> Result<()>
+  fn reparent_gtk<W>(&self, widget: &W) -> Result<()>
   where
-    W: gtk::prelude::IsA<gtk::Container>,
+    W: webkit6::gtk::prelude::IsA<webkit6::gtk::Widget>,
   {
     self.webview.reparent(widget)
   }

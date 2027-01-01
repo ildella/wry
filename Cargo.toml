@@ -27,16 +27,18 @@ targets = [
 default = ["os-webview", "x11"]
 serde = ["dpi/serde"]
 devtools = []
-linux-body = ["webkit2gtk/v2_40", "os-webview"]
+linux-body = ["os-webview"]
 mac-proxy = []
 os-webview = [
-  "javascriptcore-rs",
-  "webkit2gtk",
-  "webkit2gtk-sys",
-  "dep:gtk",
+  "javascriptcore6",
+  "webkit6",
+  "webkit6-sys",
+  "dep:gtk4",
+  "dep:gdk4",
   "soup3",
 ]
-x11 = ["x11-dl", "gdkx11", "tao/x11"]
+x11 = ["x11-dl", "gdk4-x11", "tao/x11"]
+wayland = ["dep:gdk4-wayland"]
 tracing = ["dep:tracing"]
 
 [dependencies]
@@ -48,18 +50,21 @@ dpi = "0.1"
 cookie = "0.18"
 
 [target."cfg(any(target_os = \"linux\", target_os = \"dragonfly\", target_os = \"freebsd\", target_os = \"openbsd\", target_os = \"netbsd\"))".dependencies]
-javascriptcore-rs = { version = "2", features = ["v2_28"], optional = true }
-webkit2gtk = { version = "3", features = ["v2_38"], optional = true }
-webkit2gtk-sys = { version = "3", optional = true }
-gtk = { version = "0.19.0", optional = true }
+javascriptcore6 = { version = "0.6", optional = true }
+webkit6 = { version = "0.6", features = ["v2_42"], optional = true }
+webkit6-sys = { version = "0.6", optional = true }
+gtk4 = { version = "0.11", features = ["v4_12"], optional = true }
 soup3 = { version = "0.9.0", optional = true }
 x11-dl = { version = "2.21", optional = true }
-gdkx11 = { version = "0.19.0", optional = true }
+gdk4 = { version = "0.11", features = ["v4_6", "v4_12"], optional = true }
+gdk4-x11 = { version = "0.11", optional = true }
+gdk4-wayland = { version = "0.11", optional = true }
 percent-encoding = "2.3"
 dirs = "7"
 
 [target."cfg(any(target_os = \"linux\", target_os = \"dragonfly\", target_os = \"freebsd\", target_os = \"openbsd\", target_os = \"netbsd\"))".dev-dependencies]
 x11-dl = { version = "2.21" }
+gtk4 = "0.11"
 
 [target."cfg(target_os = \"windows\")".dependencies]
 webview2-com = "0.39"

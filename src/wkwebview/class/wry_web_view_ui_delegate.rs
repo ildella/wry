@@ -23,7 +23,10 @@ use objc2_web_kit::{
   WKFrameInfo, WKMediaCaptureType, WKPermissionDecision, WKSecurityOrigin, WKUIDelegate,
 };
 
-use crate::{NewWindowFeatures, NewWindowResponse, PermissionKind, PermissionResponse, WryWebView};
+use crate::{
+  NewWindowFeatures, NewWindowResponse, PermissionKind, PermissionResponse, WebViewHandle,
+  WryWebView,
+};
 
 #[cfg(target_os = "macos")]
 struct NewWindow {
@@ -214,7 +217,7 @@ define_class!(
               None
             },
             opener: crate::NewWindowOpener {
-              webview: webview.into(),
+              webview: WebViewHandle(webview.into()),
               target_configuration: configuration.into(),
             },
           },
@@ -292,7 +295,7 @@ define_class!(
 
             Some(webview)
           }
-          NewWindowResponse::Create { webview } => Some(webview),
+          NewWindowResponse::Create { webview } => Some(webview.0),
           NewWindowResponse::Deny => None,
         }
       } else {
