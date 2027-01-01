@@ -109,6 +109,11 @@ There is also a separate, unrelated convenience method — `WebViewExtUnix::new_
 under the hood) without going through the builder. It is unchanged between `dev`
 and this branch.
 
+`build_gtk` dispatches on the concrete container type: a `gtk4::Box` (or subclass)
+appends the webview, a `gtk4::Fixed` (or subclass) honors the builder's `with_bounds`
+position and size, and a `gtk4::Window` receives the webview as its child. Any other
+widget leaves the webview unparented — attach it yourself after building.
+
 ---
 
 ## 5. Reparenting: `WebViewExtUnix::reparent` is unchanged

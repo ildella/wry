@@ -20,6 +20,11 @@ been updated from tao+gtk3 to winit+gtk4.
 - GTK integration changed from gtk3 (`gtk::init`, `gtk::main_iteration_do`) to gtk4
   (`gtk4::init`, `gtk4::glib::MainContext::default()`)
 - `WebViewBuilderExtUnix::new_gtk` renamed to `WebViewBuilderExtUnix::build_gtk`
+- `NewWindowOpener`, `NewWindowResponse` and `with_related_view` now use the opaque
+  `WebViewHandle` type; the underlying `webkit6::WebView` is reachable through
+  `WebViewExtUnix::webview` and the `WebViewHandleExtUnix` accessors
+- `--features wayland` adds native Wayland embedding for `build` and
+  `build_as_child` via raw window handles; X11 embedding remains the default
 
 **Bug fixes:**
 
@@ -28,6 +33,16 @@ been updated from tao+gtk3 to winit+gtk4.
   to zero size — WebKit loaded pages correctly but rendered into an invisible area.
   This affected all `build_gtk` usage with `gtk4::Box`, including `reparent` and any
   Wayland-native application layout.
+- Fixed `DragDropEvent::Enter` not firing on hover on Wayland: the `GtkDropTarget`
+  now preloads, so file paths are available at enter time like on macOS and Windows.
+- Replaced the GLib spin-loops in the four cookie methods with
+  `glib::MainContext::block_on` over the webkit6 async variants.
+- Removed the `set_enable_preedit(false)` workaround: inline preedit composition
+  (Fcitx5, IBus) works again on webkitgtk-6.0.
+- `NewWindowResponse::Allow` no longer panics when the root widget is a plain
+  `gtk::Window` rather than a `gtk::ApplicationWindow`.
+- Webview geometry in a `GtkFixed` is tracked positionally (GTK4 has no child
+  position getter) and covered by a regression test.
 
 **New GTK4-native (Wayland) examples:**
 
@@ -41,7 +56,6 @@ both Wayland and X11.
 - `gtk_cookies` — cookie set, list, and delete
 - `gtk_custom_protocol` — custom `wry://` protocol handler
 - `gtk_async_custom_protocol` — asynchronous custom protocol handler
-- `gtk_streaming` — HTTP Range / video streaming via `stream://` protocol
 - `gtk_transparent` — transparent webview with CSS window background
 - `gtk_custom_titlebar` — custom header bar using `WindowHandle` + GTK4 buttons
 - `gtk_window_border` — undecorated window with CSS border; click toggles decorations

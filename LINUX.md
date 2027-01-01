@@ -7,7 +7,6 @@
   - [X11 — winit](#x11--winit)
 - [Feature Notes](#feature-notes)
   - [Wayland Native Embedding](#wayland-native-embedding)
-  - [Streaming](#streaming)
   - [Permission Handler](#permission-handler)
   - [New Window Requests](#new-window-requests)
 - [Known Issues](#known-issues)
@@ -37,7 +36,6 @@ WRY has two families of examples on Linux:
 | `gtk_cookies` | `cookies` | Cookie set/list/delete |
 | `gtk_custom_protocol` | `custom_protocol` | Custom protocol handler |
 | `gtk_async_custom_protocol` | `async_custom_protocol` | Async protocol handler |
-| `gtk_streaming` | `streaming` | HTTP Range / video streaming |
 | `gtk_transparent` | `transparent` | Transparent webview |
 | `gtk_custom_titlebar` | `custom_titlebar` | Custom window titlebar |
 | `gtk_window_border` | `window_border` | Undecorated window with border |
@@ -51,9 +49,8 @@ cargo run --example gtk_multiwebview
 cargo run --example gtk_multiwindow
 cargo run --example gtk_opengl
 cargo run --example gtk_cookies
-cargo run --example gtk_custom_protocol --features protocol
-cargo run --example gtk_async_custom_protocol --features protocol
-cargo run --example gtk_streaming --features protocol
+cargo run --example gtk_custom_protocol
+cargo run --example gtk_async_custom_protocol
 cargo run --example gtk_transparent
 cargo run --example gtk_custom_titlebar
 cargo run --example gtk_window_border
@@ -68,9 +65,9 @@ cargo run --example simple
 cargo run --example multiwebview
 cargo run --example multiwindow
 cargo run --example cookies
-cargo run --example custom_protocol --features protocol
-cargo run --example async_custom_protocol --features protocol
-cargo run --example streaming --features protocol
+cargo run --example custom_protocol
+cargo run --example async_custom_protocol
+cargo run --example streaming
 cargo run --example transparent
 cargo run --example window_border
 cargo run --example custom_titlebar
@@ -192,52 +189,6 @@ if your binary must also compile on Windows/macOS.
 
 ---
 
-### Streaming
-
-Both `gtk_streaming` and `streaming` share `examples/streaming/index.html`, which has a
-**Local file / Remote HTTPS** toggle in the top bar.
-
-**Local file** — enter an absolute path to any video file and press **Play**. The file
-is served over the custom `stream://` protocol with HTTP Range support. The MIME type is
-detected automatically from the extension:
-
-| MIME type | Extensions |
-|-----------|-----------|
-| `video/mp4` | `.mp4` `.m4v` `.m4p` |
-| `video/webm` | `.webm` |
-| `video/ogg` | `.ogg` `.ogv` |
-| `video/quicktime` | `.mov` `.qt` |
-| `video/x-matroska` | `.mkv` `.mk3d` |
-| `video/x-msvideo` | `.avi` |
-| `video/x-flv` | `.flv` `.f4v` |
-| `video/x-ms-wmv` | `.wmv` `.asf` |
-| `video/mpeg` | `.mpeg` `.mpg` `.mpe` `.m2v` `.m1v` |
-| `video/mp2t` | `.ts` `.m2ts` `.mts` |
-| `video/3gpp` | `.3gp` `.3gpp` |
-| `video/3gpp2` | `.3g2` `.3gpp2` |
-| `video/hevc` | `.hevc` `.h265` |
-| `application/mxf` | `.mxf` |
-| `application/vnd.rn-realmedia` | `.rm` `.rmvb` |
-
-> Whether WebKit *plays* a format depends on what GStreamer codecs are installed — the
-> MIME type tells the browser what it is receiving, GStreamer does the decoding. Install
-> extra codec packs (e.g. `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav`) to broaden
-> support.
-
-**Remote HTTPS** — switch to the *Remote HTTPS* tab to stream 10-second Big Buck Bunny
-test clips directly over HTTPS from [test-videos.co.uk](https://test-videos.co.uk)
-without involving the `stream://` protocol.
-
-| Format | Codec | Resolutions |
-|--------|-------|-------------|
-| MP4 | H.264 | 360p · 720p · 1080p |
-| MP4 | AV1 | 360p · 720p · 1080p |
-| WebM | VP9 | 360p · 720p · 1080p |
-
-*Big Buck Bunny* (c) 2008 Blender Foundation — [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-
----
-
 ### Permission Handler
 
 `gtk_permission_handler` demonstrates wry's `with_permission_handler` API, which maps
@@ -253,6 +204,7 @@ OS-level services that must be present on the host:
 | PermissionKind | webkit6 signal | System service required |
 |---|---|---|
 | `Geolocation` | `GeolocationPermissionRequest` | **geoclue2** |
+| `DisplayCapture` | `UserMediaPermissionRequest` (display) | **ScreenCast portal** (xdg-desktop-portal + PipeWire) |
 | `Camera` | `UserMediaPermissionRequest` (video) | **PipeWire** + v4l2 camera |
 | `Microphone` | `UserMediaPermissionRequest` (audio) | **PipeWire** or PulseAudio |
 | `Sensors` | — | — |
