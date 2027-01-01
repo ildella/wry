@@ -60,20 +60,24 @@ cargo run --example reparent
 
 ### X11 — winit
 
+On a Wayland desktop, prefix each command with `env -u WAYLAND_DISPLAY GDK_BACKEND=x11`
+to force both winit and GDK onto X11 (these examples embed via the raw X11 window
+handle; on a plain X11 desktop no prefix is needed):
+
 ```bash
-cargo run --example simple
-cargo run --example multiwebview
-cargo run --example multiwindow
-cargo run --example cookies
-cargo run --example custom_protocol
-cargo run --example async_custom_protocol
-cargo run --example streaming
-cargo run --example transparent
-cargo run --example window_border
-cargo run --example custom_titlebar
-cargo run --example permission_handler
-cargo run --example wgpu
-cargo run --example winit
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example simple
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example multiwebview
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example multiwindow
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example cookies
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example custom_protocol
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example async_custom_protocol
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example streaming
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example transparent
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example window_border
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example custom_titlebar
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example permission_handler
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example wgpu
+env -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo run --example winit
 ```
 
 ---
