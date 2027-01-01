@@ -2181,7 +2181,7 @@ pub trait WebViewBuilderExtUnix<'a> {
   /// - If the widget is [`gtk4::Fixed`], or a type derived from it, its [size request](gtk4::prelude::WidgetExt::set_size_request) will be set
   ///   using the (width, height) bounds passed in and it will be placed using
   ///   [`Fixed::put`](gtk4::prelude::FixedExt::put) at the (x, y) bounds passed in.
-  /// - For all other widgets, the webview is set as the child using [`gtk4::prelude::WindowExt::set_child`].
+  /// - If the widget is a [`gtk4::Window`], the webview is set as its child.
   ///
   /// # Panics:
   ///
@@ -2624,7 +2624,7 @@ pub trait WebViewExtUnix: Sized {
   /// - If the widget is [`gtk4::Fixed`], or a type derived from it, its [size request](gtk4::prelude::WidgetExt::set_size_request) will be set
   ///   using the (width, height) bounds passed in and it will be placed using
   ///   [`Fixed::put`](gtk4::prelude::FixedExt::put) at the (x, y) bounds passed in.
-  /// - For all other widgets, the webview is set as the child using [`gtk4::prelude::WindowExt::set_child`].
+  /// - If the widget is a [`gtk4::Window`], the webview is set as its child.
   ///
   /// # Panics:
   ///

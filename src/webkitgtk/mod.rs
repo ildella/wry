@@ -896,6 +896,8 @@ impl InnerWebView {
       webview.set_size_request(width, height);
       fixed.put(webview, x as f64, y as f64);
       return Some((x as f64, y as f64));
+    } else if let Some(window) = container.dynamic_cast_ref::<gtk::Window>() {
+      window.set_child(Some(webview));
     }
     None
   }
@@ -1485,19 +1487,24 @@ impl InnerWebView {
 
     self.webview.unparent();
 
-    if let Some(box_) = container.dynamic_cast_ref::<gtk::Box>() {
-      self.webview.set_hexpand(true);
-      self.webview.set_vexpand(true);
-      box_.append(&self.webview);
+    if let Some(fixed) = container.dynamic_cast_ref::<gtk::Fixed>() {
+      fixed.put(&self.webview, x, y);
+      self.fixed_position.set((x, y));
+    } else {
+      self.fixed_position.set((0.0, 0.0));
       // the size request is how a `GtkFixed` sizes the webview, anywhere else it is a minimum
       // size that keeps the webview and its window from shrinking below the old bounds
       if old_fixed.is_some() {
         self.webview.set_size_request(-1, -1);
       }
-      self.fixed_position.set((0.0, 0.0));
-    } else if let Some(fixed) = container.dynamic_cast_ref::<gtk::Fixed>() {
-      fixed.put(&self.webview, x, y);
-      self.fixed_position.set((x, y));
+
+      if let Some(box_) = container.dynamic_cast_ref::<gtk::Box>() {
+        self.webview.set_hexpand(true);
+        self.webview.set_vexpand(true);
+        box_.append(&self.webview);
+      } else if let Some(window) = container.dynamic_cast_ref::<gtk::Window>() {
+        window.set_child(Some(&self.webview));
+      }
     }
 
     Ok(())
