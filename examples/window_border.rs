@@ -91,12 +91,9 @@ impl ApplicationHandler<UserEvent> for App {
     _window_id: WindowId,
     event: WindowEvent,
   ) {
-    match event {
-      WindowEvent::CloseRequested => {
-        let _ = self.webview.take();
-        event_loop.exit();
-      }
-      _ => {}
+    if event == WindowEvent::CloseRequested {
+      let _ = self.webview.take();
+      event_loop.exit();
     }
   }
 

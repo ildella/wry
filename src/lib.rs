@@ -467,26 +467,13 @@ impl RequestAsyncResponder {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone)]
 pub struct WebViewHandle(
-  #[cfg(any(
-    target_os = "linux",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd",
-    target_os = "openbsd",
-  ))]
-  pub(crate) webkit6::WebView,
+  #[cfg(gtk)] pub(crate) webkit6::WebView,
   #[cfg(windows)] pub(crate) ICoreWebView2,
   #[cfg(target_os = "macos")] pub(crate) Retained<objc2_web_kit::WKWebView>,
 );
 
 /// Additional methods on [`WebViewHandle`] specific to Linux and BSD.
-#[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd",
-))]
+#[cfg(gtk)]
 pub trait WebViewHandleExtUnix {
   /// Returns a reference to the underlying `webkit6::WebView`.
   fn as_webkit_webview(&self) -> &webkit6::WebView;
@@ -494,13 +481,7 @@ pub trait WebViewHandleExtUnix {
   fn into_webkit_webview(self) -> webkit6::WebView;
 }
 
-#[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd",
-))]
+#[cfg(gtk)]
 impl WebViewHandleExtUnix for WebViewHandle {
   fn as_webkit_webview(&self) -> &webkit6::WebView {
     &self.0
@@ -510,13 +491,7 @@ impl WebViewHandleExtUnix for WebViewHandle {
   }
 }
 
-#[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd",
-))]
+#[cfg(gtk)]
 impl WebViewHandle {
   /// Wraps an existing [`webkit6::WebView`] in an opaque handle.
   ///
@@ -2153,26 +2128,14 @@ impl WebViewBuilderExtAndroid for WebViewBuilder<'_> {
   }
 }
 
-#[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd",
-))]
+#[cfg(gtk)]
 #[derive(Default)]
 pub(crate) struct PlatformSpecificWebViewAttributes {
   extension_path: Option<PathBuf>,
   related_view: Option<webkit6::WebView>,
 }
 
-#[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd",
-))]
+#[cfg(gtk)]
 pub trait WebViewBuilderExtUnix<'a> {
   /// Consume the builder and create the webview inside a GTK4 widget, such as a GTK window.
   ///
@@ -2198,13 +2161,7 @@ pub trait WebViewBuilderExtUnix<'a> {
   fn with_related_view(self, webview: WebViewHandle) -> Self;
 }
 
-#[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd",
-))]
+#[cfg(gtk)]
 impl<'a> WebViewBuilderExtUnix<'a> for WebViewBuilder<'a> {
   fn build_gtk<W>(self, widget: &'a W) -> Result<WebView>
   where

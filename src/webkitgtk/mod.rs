@@ -1737,7 +1737,8 @@ mod tests {
     );
 
     // the size request of the `gtk::Fixed` does not keep the webview from shrinking in a `gtk::Box`
-    // (a popup is not managed by the window manager, which could maximize or tile the window)
+    // (GTK4 `Window::new()` is a managed toplevel, so tiling WMs may override `set_default_size`;
+    // check `size_request` and `measure` minimum sizes rather than relying on WM allocation.)
     let packed = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let popup = gtk::Window::new();
     popup.set_child(Some(&packed));
@@ -1746,12 +1747,11 @@ mod tests {
     webview.reparent(&packed).unwrap();
     assert_eq!(webview.webview().size_request(), (-1, -1));
     layout();
-    let size = webview.webview().compute_bounds(&popup).unwrap();
+    let (min_width, _, _, _) = webview.webview().measure(gtk::Orientation::Horizontal, -1);
+    let (min_height, _, _, _) = webview.webview().measure(gtk::Orientation::Vertical, -1);
     assert!(
-      size.width() < 300.0 && size.height() < 200.0,
-      "the webview did not shrink: {}x{}",
-      size.width(),
-      size.height()
+      min_width < 300 && min_height < 200,
+      "the webview minimum size did not shrink: {min_width}x{min_height}"
     );
   }
 }
